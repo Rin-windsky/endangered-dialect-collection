@@ -106,10 +106,10 @@ function ReviewListInner() {
       <div className="container">
         <header className="page-head">
           <div className="page-head-main">
-            <p className="eyebrow">REVIEW DESK · 审核工作台</p>
+            <p className="eyebrow">管理端 · 审核队列</p>
             <h1 className="page-title">倾听，然后判断</h1>
             <p className="page-lead">
-              核对核心信息、音频与录音授权即可。选填资料缺失，本身不是退回的理由。
+              核对核心信息、录音或视频与内容授权即可。选填资料缺失，本身不是退回的理由。
             </p>
           </div>
           <div className="review-head-stats">
@@ -194,7 +194,7 @@ function ReviewListInner() {
                     </span>
                     <div className="review-main">
                       <div className="review-title-line">
-                        <Link href={`/review/${item.id}`} className="review-title">
+                        <Link href={`/admin/review/detail?id=${encodeURIComponent(item.id)}`} className="review-title">
                           {item.title}
                         </Link>
                         <StatusBadge status={item.status} />
@@ -223,7 +223,7 @@ function ReviewListInner() {
                     </div>
                     <div className="review-actions-cell">
                       <Link
-                        href={`/review/${item.id}`}
+                        href={`/admin/review/detail?id=${encodeURIComponent(item.id)}`}
                         className={`btn btn-sm ${item.status === "pending" ? "btn-primary" : "btn-outline"}`}
                       >
                         {item.status === "pending" ? "开始审核" : "查看详情"}

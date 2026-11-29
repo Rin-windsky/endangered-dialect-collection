@@ -59,8 +59,8 @@ function ReviewDetailInner({ id }: { id: string }) {
           title="找不到这条投稿"
           description="它可能已被删除，或链接不正确。"
           action={
-            <Link href="/review" className="btn btn-primary btn-sm">
-              返回审核工作台
+            <Link href="/admin/review" className="btn btn-primary btn-sm">
+              返回审核队列
             </Link>
           }
         />
@@ -82,8 +82,9 @@ function ReviewDetailInner({ id }: { id: string }) {
         <SubmissionDetailView
           data={data}
           mode="review"
-          backHref="/review"
-          backLabel="返回审核工作台"
+          eyebrow="管理端 · 审核"
+          backHref="/admin/review"
+          backLabel="返回审核队列"
           actions={
             <ReviewActions
               itemId={data.id}

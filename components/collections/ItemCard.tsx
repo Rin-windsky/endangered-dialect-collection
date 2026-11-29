@@ -29,6 +29,7 @@ export function ItemCard({
   const tone = hash(item.id) % 4;
   const serial = (hash(item.id) % 90) + 10;
   const hasVisual = Boolean(item.visualType && item.visualUrl);
+  const isVideo = item.mediaType === "video";
   const regionChar = item.region.name.replace(/(省|市|自治区|特别行政区)/g, "").slice(0, 1) || "乡";
 
   return (
@@ -59,7 +60,13 @@ export function ItemCard({
             {formatDuration(item.durationSeconds)}
           </span>
         ) : null}
-        {item.audioUrl ? (
+        {isVideo ? (
+          item.audioUrl ? (
+            <Link className="play-fab" href={`/collections/detail?id=${encodeURIComponent(item.id)}`} aria-label={`观看 ${item.title}`}>
+              <Icon name="play" size={18} />
+            </Link>
+          ) : null
+        ) : item.audioUrl ? (
           <button
             type="button"
             className="play-fab"
@@ -69,7 +76,7 @@ export function ItemCard({
                 title: item.title,
                 subtitle: `${item.language?.name ?? "方言暂不确定"} · ${item.region.name}`,
                 audioUrl: item.audioUrl,
-                href: `/collections/${item.id}`,
+                href: `/collections/detail?id=${encodeURIComponent(item.id)}`,
               })
             }
             aria-label={`播放 ${item.title}`}
@@ -85,7 +92,7 @@ export function ItemCard({
           <span>{item.region.name}</span>
         </div>
         <h3 className="card-title">
-          <Link href={`/collections/${item.id}`} className="card-hit">
+          <Link href={`/collections/detail?id=${encodeURIComponent(item.id)}`} className="card-hit">
             {item.title}
           </Link>
         </h3>
@@ -93,7 +100,7 @@ export function ItemCard({
         <div className="card-foot">
           <CreditLine mode={item.submitterCredit.mode} name={item.submitterCredit.name} />
           <span className="card-more">
-            聆听
+            {isVideo ? "观看" : "聆听"}
             <Icon name="arrow-up-right" size={14} />
           </span>
         </div>

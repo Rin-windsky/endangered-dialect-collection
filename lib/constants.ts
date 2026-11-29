@@ -35,7 +35,7 @@ export const VISUAL_TYPE_LABEL: Record<VisualType, string> = {
   video: "短视频",
 };
 
-export const RECORDING_AUTH_TEXT = "我拥有该录音的授权，或已征得讲述者同意公开";
+export const RECORDING_AUTH_TEXT = "我拥有这段内容的授权，或已征得讲述者同意公开";
 
 export const FILE_RULES = {
   audio: {
@@ -51,6 +51,13 @@ export const FILE_RULES = {
     mimeTypes: ["image/jpeg", "image/png", "image/webp"],
     maxBytes: 8 * 1024 * 1024,
     hint: "JPG、JPEG、PNG、WebP，最大 8MB",
+  },
+  contentVideo: {
+    label: "视频",
+    extensions: ["mp4", "webm"],
+    mimeTypes: ["video/mp4", "video/webm"],
+    maxBytes: 50 * 1024 * 1024,
+    hint: "MP4、WebM，最大 50MB",
   },
   video: {
     label: "主视觉短视频",

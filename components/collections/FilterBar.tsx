@@ -146,7 +146,7 @@ export function FilterBar({
 
         {hasActive ? (
           <button type="button" className="btn btn-text btn-sm filter-reset" onClick={onReset}>
-            <Icon name="refresh" size={14} />
+            <Icon name="brush-reset" size={14} />
             重置
           </button>
         ) : null}

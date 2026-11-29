@@ -5,7 +5,7 @@ import { AuthProvider } from "@/lib/providers/auth-provider";
 import { ToastProvider } from "@/lib/providers/toast-provider";
 import { PlaybackProvider } from "@/lib/providers/playback-provider";
 import { SiteHeader } from "@/components/layout/SiteHeader";
-import { SiteFooter } from "@/components/layout/SiteFooter";
+import { InkScenery } from "@/components/layout/InkScenery";
 
 export const metadata: Metadata = {
   title: {
@@ -28,6 +28,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" data-scroll-behavior="smooth">
       <body>
+        <InkScenery />
         <a className="skip-link" href="#main">
           跳到主要内容
         </a>
@@ -39,7 +40,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 <main id="main" className="site-main">
                   {children}
                 </main>
-                <SiteFooter />
               </div>
             </PlaybackProvider>
           </AuthProvider>

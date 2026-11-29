@@ -88,13 +88,13 @@ function MySubmissionDetailInner({ id }: { id: string }) {
     ) : (
       <div className="aside-action-stack">
         {data.status === "needs_changes" ? (
-          <Link href={`/my-submissions/${data.id}/edit`} className="btn btn-primary btn-sm btn-wide">
+          <Link href={`/my-submissions/edit?id=${encodeURIComponent(data.id)}`} className="btn btn-primary btn-sm btn-wide">
             <Icon name="edit" size={14} />
             修改并重新提交
           </Link>
         ) : null}
         {data.status === "published" ? (
-          <Link href={`/collections/${data.id}`} className="btn btn-outline btn-sm btn-wide">
+          <Link href={`/collections/detail?id=${encodeURIComponent(data.id)}`} className="btn btn-outline btn-sm btn-wide">
             <Icon name="play" size={14} />
             查看公开页面
           </Link>

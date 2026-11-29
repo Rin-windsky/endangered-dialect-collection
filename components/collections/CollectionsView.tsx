@@ -128,7 +128,7 @@ export function CollectionsView() {
       <div className="container">
         <header className="page-head">
           <div className="page-head-main">
-            <p className="eyebrow">ARCHIVE · 公开收藏</p>
+            <p className="eyebrow">公开收藏</p>
             <h1 className="page-title">收藏馆</h1>
             <p className="page-lead">
               一段录音，一句方言，一件被认真收藏的地方记忆。

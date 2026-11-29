@@ -8,7 +8,10 @@ import type { ItemDetail } from "@/lib/types";
 import { CONTENT_TYPE_LABEL, formatDateTime, formatDuration } from "@/lib/constants";
 import { useToast } from "@/lib/providers/toast-provider";
 import { SoundSection } from "@/components/audio/SoundSection";
+import { BrushMark } from "@/components/collections/BrushMark";
 import { ItemCard } from "@/components/collections/ItemCard";
+import { SaveToMuseumButton } from "@/components/collections/SaveToMuseumButton";
+import { VoiceCardDialog } from "@/components/collections/VoiceCard";
 import { CreditLine } from "@/components/ui/StatusBadge";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/ui/State";
 import { Icon } from "@/components/ui/Icon";
@@ -20,6 +23,7 @@ export function DetailView({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [cardOpen, setCardOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -121,6 +125,7 @@ export function DetailView({ id }: { id: string }) {
           <div className="detail-main">
             <SoundSection
               audioUrl={item.audioUrl}
+              mediaType={item.mediaType}
               duration={item.durationSeconds}
               title={item.title}
               subtitles={item.subtitleSegments}
@@ -195,10 +200,21 @@ export function DetailView({ id }: { id: string }) {
                   <dd className="tnum">{item.durationSeconds ? formatDuration(item.durationSeconds) : "未知"}</dd>
                 </div>
               </dl>
-              <button type="button" className="btn btn-outline btn-sm aside-share" onClick={share}>
-                <Icon name="copy" size={14} />
-                复制分享链接
-              </button>
+              <div className="detail-tools" role="group" aria-label="藏馆工具">
+                <SaveToMuseumButton itemId={item.id} />
+                <button type="button" className="detail-tool" onClick={() => setCardOpen(true)}>
+                  <span className="detail-tool-mark" aria-hidden="true">
+                    <BrushMark name="card" />
+                  </span>
+                  <span className="detail-tool-label">做成声音卡</span>
+                </button>
+                <button type="button" className="detail-tool" onClick={share}>
+                  <span className="detail-tool-mark" aria-hidden="true">
+                    <BrushMark name="link" />
+                  </span>
+                  <span className="detail-tool-label">复制分享链接</span>
+                </button>
+              </div>
             </div>
 
             <div className="aside-note">
@@ -218,7 +234,7 @@ export function DetailView({ id }: { id: string }) {
           <section className="detail-related">
             <div className="section-head">
               <div>
-                <p className="eyebrow">NEARBY VOICES</p>
+                <p className="eyebrow">馆内相连</p>
                 <h2 className="section-title">相近的声音</h2>
               </div>
               <Link href={`/collections?regionId=${encodeURIComponent(item.region.id)}`} className="text-link">
@@ -233,6 +249,7 @@ export function DetailView({ id }: { id: string }) {
           </section>
         ) : null}
       </div>
+      {cardOpen ? <VoiceCardDialog item={item} onClose={() => setCardOpen(false)} /> : null}
     </div>
   );
 }

@@ -23,6 +23,7 @@ type IconName =
   | "menu"
   | "volume"
   | "refresh"
+  | "brush-reset"
   | "alert"
   | "lock"
   | "compass"
@@ -38,7 +39,8 @@ type IconName =
   | "eye"
   | "eye-off"
   | "pin"
-  | "archive";
+  | "archive"
+  | "star";
 
 const paths: Record<IconName, React.ReactNode> = {
   play: <path d="M8 5.2v13.6L19 12 8 5.2Z" fill="currentColor" stroke="none" />,
@@ -113,6 +115,12 @@ const paths: Record<IconName, React.ReactNode> = {
     </>
   ),
   refresh: <path d="M20 12a8 8 0 1 1-2.4-5.7M20 4.5V10h-5.5" />,
+  "brush-reset": (
+    <>
+      <path d="M19.4 7.2a7.6 7.6 0 1 0 1.2 7.6" />
+      <path d="M20.4 4.2c.2 1.2-.6 2-1.1 2.9" strokeWidth="1.1" opacity="0.5" />
+    </>
+  ),
   alert: (
     <>
       <path d="M12 4 2.8 20h18.4L12 4Z" />
@@ -206,6 +214,7 @@ const paths: Record<IconName, React.ReactNode> = {
       <path d="M5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V9.5M9.5 13h5" />
     </>
   ),
+  star: <path d="m12 4 2.5 5.2 5.5.8-4 3.9.95 5.5L12 16.8l-4.95 2.6.95-5.5-4-3.9 5.5-.8L12 4Z" />,
 };
 
 export function Icon({

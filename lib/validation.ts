@@ -51,13 +51,20 @@ export const submissionInputSchema = z
     title: trimmed(2, 80, "标题"),
     summary: trimmed(1, 2000, "内容说明"),
     contentType: z.enum(["story", "phrase", "rhyme", "proverb"], { error: "请选择内容类型" }),
+    mediaType: z.enum(["audio", "video"], { error: "请选择内容形式" }).optional(),
     languageId: z.string().nullable().optional(),
+    languageName: z
+      .string({ error: "方言名称格式不正确" })
+      .trim()
+      .max(20, "方言名称不能超过 20 字")
+      .nullable()
+      .optional(),
     regionId: z.string().min(1, "请选择地区"),
     subtitleSegments: z.array(subtitleSegmentSchema).max(200, "逐句字幕最多 200 条").nullable().optional(),
     translationZh: z.string().trim().max(5000, "释义不能超过 5000 字").nullable().optional(),
     cultureContext: z.string().trim().max(5000, "文化背景不能超过 5000 字").nullable().optional(),
     submitterCredit: submitterCreditSchema.optional(),
-    recordingAuthorized: z.literal(true, { error: "请勾选录音授权声明" }),
+    recordingAuthorized: z.literal(true, { error: "请勾选内容授权声明" }),
     audio: z.object({
       path: z.string().min(1, "请上传录音文件"),
       durationSeconds: z.number().min(0).nullable().optional(),
@@ -116,6 +123,36 @@ export const returnReasonSchema = z.object({
     .trim()
     .min(5, "退回原因至少 5 个字")
     .max(500, "退回原因不能超过 500 个字"),
+});
+
+export const adminUnpublishReasonSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(2, "下架原因至少 2 个字")
+    .max(200, "下架原因不能超过 200 个字"),
+});
+
+export const adminCreateUserSchema = z.object({
+  username: usernameSchema,
+  password: passwordSchema,
+  displayName: z
+    .string()
+    .trim()
+    .max(30, "昵称不能超过 30 字")
+    .optional()
+    .transform((value) => (value ? value : undefined)),
+  role: z.enum(["contributor", "reviewer"]),
+});
+
+export const adminLanguageSchema = z.object({
+  name: z.string().trim().min(1, "方言名称不能为空").max(20, "方言名称不能超过 20 字"),
+  sortOrder: z
+    .number({ error: "排序值必须是数字" })
+    .int("排序值必须是整数")
+    .min(0, "排序值不能小于 0")
+    .max(999, "排序值不能大于 999")
+    .optional(),
 });
 
 export function flattenZodErrors(error: z.ZodError): Record<string, string> {

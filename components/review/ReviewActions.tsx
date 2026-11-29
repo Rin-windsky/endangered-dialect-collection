@@ -74,7 +74,7 @@ export function ReviewActions({
     <div className="review-actions">
       <h3 className="aside-title">审核操作</h3>
       <p className="review-actions-note">
-        核對核心信息、音频和录音授权声明即可判断；选填资料缺失本身不是退回理由。
+        核对核心信息、录音或视频和内容授权声明即可判断；选填资料缺失本身不是退回理由。
       </p>
       <button type="button" className="btn btn-primary btn-wide" onClick={() => setPublishOpen(true)}>
         <Icon name="check" size={17} />

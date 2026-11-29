@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import type { ReviewDetail, SubmissionDetail } from "@/lib/types";
+import type { ReviewAction, ReviewDetail, SubmissionDetail } from "@/lib/types";
 import { CONTENT_TYPE_LABEL, STATUS_LABEL, formatDateTime } from "@/lib/constants";
 import { StatusBadge, CreditLine } from "@/components/ui/StatusBadge";
 import { Icon } from "@/components/ui/Icon";
@@ -13,6 +13,12 @@ type DetailData = SubmissionDetail & {
   submitter?: { username: string; displayName: string };
 };
 
+const LOG_META: Record<ReviewAction, { label: string; icon: "check" | "alert" | "lock" }> = {
+  publish: { label: "通过并发布", icon: "check" },
+  return: { label: "退回补充", icon: "alert" },
+  unpublish: { label: "管理端下架", icon: "lock" },
+};
+
 export function SubmissionDetailView({
   data,
   mode,
@@ -20,6 +26,7 @@ export function SubmissionDetailView({
   backLabel,
   actions,
   note,
+  eyebrow,
 }: {
   data: DetailData;
   mode: "owner" | "review";
@@ -27,6 +34,7 @@ export function SubmissionDetailView({
   backLabel: string;
   actions?: React.ReactNode;
   note?: string;
+  eyebrow?: string;
 }) {
   const latestReturn = [...data.logs].reverse().find((log) => log.action === "return");
 
@@ -41,7 +49,7 @@ export function SubmissionDetailView({
       </div>
 
       <header className="page-head detail-head">
-        <p className="eyebrow">{mode === "review" ? "REVIEW · 投稿审核" : "MY SUBMISSION · 我的投稿"}</p>
+        <p className="eyebrow">{eyebrow ?? (mode === "review" ? "投稿审核" : "我的投稿")}</p>
         <h1 className="page-title">{data.title}</h1>
         <div className="detail-meta">
           <span>{CONTENT_TYPE_LABEL[data.contentType]}</span>
@@ -72,11 +80,12 @@ export function SubmissionDetailView({
         <div className="submission-main">
           <section className="panel">
             <h2 className="section-label">
-              <Icon name="mic" size={16} />
-              声音与主视觉
+              <Icon name={data.mediaType === "video" ? "film" : "mic"} size={16} />
+              {data.mediaType === "video" ? "视频与主视觉" : "声音与主视觉"}
             </h2>
             <SoundSection
               audioUrl={data.audio.url}
+              mediaType={data.mediaType}
               duration={data.audio.durationSeconds}
               title={data.title}
               subtitles={data.subtitleSegments}
@@ -129,11 +138,11 @@ export function SubmissionDetailView({
                 {data.logs.map((log, index) => (
                   <li key={`${log.createdAt}-${index}`} className={`log-item log-${log.action}`}>
                     <span className="log-dot" aria-hidden="true">
-                      <Icon name={log.action === "publish" ? "check" : "alert"} size={13} />
+                      <Icon name={LOG_META[log.action].icon} size={13} />
                     </span>
                     <div className="log-body">
                       <div className="log-head">
-                        <strong>{log.action === "publish" ? "通过并发布" : "退回补充"}</strong>
+                        <strong>{LOG_META[log.action].label}</strong>
                         <span className="log-time">{formatDateTime(log.createdAt)}</span>
                       </div>
                       <p className="log-transition">
@@ -160,6 +169,10 @@ export function SubmissionDetailView({
                 <dd><StatusBadge status={data.status} /></dd>
               </div>
               <div>
+                <dt>内容形式</dt>
+                <dd>{data.mediaType === "video" ? "视频" : "录音"}</dd>
+              </div>
+              <div>
                 <dt>提交时间</dt>
                 <dd>{formatDateTime(data.createdAt)}</dd>
               </div>
@@ -178,7 +191,7 @@ export function SubmissionDetailView({
                 <dd><CreditLine mode={data.submitterCredit.mode} name={data.submitterCredit.name} /></dd>
               </div>
               <div>
-                <dt>录音授权</dt>
+                <dt>内容授权</dt>
                 <dd className="info-ok">
                   <Icon name="check" size={14} />
                   {data.recordingAuthorized ? "已勾选授权声明" : "未勾选"}

@@ -1,12 +1,27 @@
 import { ApiError } from "../api/errors";
 import { FILE_RULES } from "../constants";
-import { flattenZodErrors, returnReasonSchema, submissionInputSchema } from "../validation";
+import {
+  adminCreateUserSchema,
+  adminLanguageSchema,
+  adminUnpublishReasonSchema,
+  flattenZodErrors,
+  returnReasonSchema,
+  submissionInputSchema,
+} from "../validation";
 import type {
+  AdminCollectionListItem,
+  AdminLanguageListItem,
+  AdminOverview,
+  AdminUserListItem,
   HomePayload,
   ItemCard,
   ItemDetail,
   LanguageOption,
+  MapLanguageStat,
+  MapOverview,
   MapRegion,
+  MapRegionStat,
+  MuseumPayload,
   MySubmissionListItem,
   Paginated,
   RegionOption,
@@ -57,6 +72,22 @@ function languageRef(db: MockDb, id: string | null) {
   return language ? { id: language.id, name: language.name } : null;
 }
 
+function resolveLanguageId(
+  db: MockDb,
+  languageId: string | null | undefined,
+  languageName: string | null | undefined,
+): string | null {
+  const name = languageName?.trim();
+  if (!name || name === "暂不确定") return null;
+  const byName = db.languages.find((language) => language.name === name);
+  if (byName) return byName.id;
+  if (languageId && db.languages.some((language) => language.id === languageId)) return languageId;
+  const sortOrder = db.languages.reduce((max, language) => Math.max(max, language.sortOrder), 0) + 1;
+  const created = { id: newId("language"), name, sortOrder };
+  db.languages.push(created);
+  return created.id;
+}
+
 function regionRef(db: MockDb, id: string) {
   const region = db.regions.find((entry) => entry.id === id);
   return region ?? { id, name: "未知地区", mapKey: "" };
@@ -81,13 +112,54 @@ function latestLog(db: MockDb, itemId: string) {
   return log ? { action: log.action, reason: log.reason, createdAt: log.createdAt } : null;
 }
 
-function logDto(log: { action: "publish" | "return"; reason: string | null; fromStatus: ReviewLog["fromStatus"]; toStatus: ReviewLog["toStatus"]; createdAt: string }): ReviewLog {
+function logDto(log: { action: ReviewLog["action"]; reason: string | null; fromStatus: ReviewLog["fromStatus"]; toStatus: ReviewLog["toStatus"]; createdAt: string }): ReviewLog {
   return {
     action: log.action,
     reason: log.reason,
     fromStatus: log.fromStatus,
     toStatus: log.toStatus,
     createdAt: log.createdAt,
+  };
+}
+
+function adminItemDto(db: MockDb, item: MockItem): AdminCollectionListItem {
+  const submitter = db.profiles.find((profile) => profile.id === item.submitterId);
+  return {
+    id: item.id,
+    title: item.title,
+    status: item.status,
+    contentType: item.contentType,
+    language: languageRef(db, item.languageId),
+    region: regionRef(db, item.regionId),
+    submitter: {
+      username: submitter?.username ?? "unknown",
+      displayName: submitter?.displayName ?? "未知用户",
+    },
+    featured: item.featured,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    publishedAt: item.publishedAt,
+    lastReview: latestLog(db, item.id),
+  };
+}
+
+function adminUserDto(db: MockDb, profile: MockProfile): AdminUserListItem {
+  return {
+    id: profile.id,
+    username: profile.username,
+    displayName: profile.displayName,
+    role: profile.role,
+    createdAt: profile.createdAt,
+    submissions: db.items.filter((item) => item.submitterId === profile.id).length,
+  };
+}
+
+function adminLanguageDto(db: MockDb, language: MockDb["languages"][number]): AdminLanguageListItem {
+  return {
+    id: language.id,
+    name: language.name,
+    sortOrder: language.sortOrder,
+    items: db.items.filter((item) => item.languageId === language.id).length,
   };
 }
 
@@ -100,12 +172,27 @@ function cardDto(db: MockDb, item: MockItem): ItemCard {
     language: languageRef(db, item.languageId),
     region: regionRef(db, item.regionId),
     audioUrl: resolveMedia(item.publicAudioUrl, "audio") ?? resolveMedia(item.privateAudioPath, "audio") ?? "",
+    mediaType: item.mediaType ?? "audio",
     visualType: item.visualType,
     visualUrl: resolveMedia(item.publicVisualUrl, "visual"),
     durationSeconds: item.audioDurationSeconds,
     submitterCredit: credit(item),
     featured: item.featured,
     publishedAt: item.publishedAt ?? item.createdAt,
+  };
+}
+
+function museumDto(db: MockDb, profile: MockProfile): MuseumPayload {
+  const items = [...(profile.collectionIds ?? [])]
+    .reverse()
+    .map((id) => db.items.find((item) => item.id === id))
+    .filter((item): item is MockItem => Boolean(item && isPublic(item)))
+    .map((item) => cardDto(db, item));
+  return {
+    displayName: profile.displayName,
+    username: profile.username,
+    isPublic: profile.collectionPublic === true,
+    items,
   };
 }
 
@@ -160,6 +247,8 @@ function submissionDto(db: MockDb, item: MockItem): SubmissionDetail {
     cultureContext: item.cultureContext,
     submitterCredit: credit(item),
     recordingAuthorized: item.recordingAuthorized,
+    featured: item.featured,
+    mediaType: item.mediaType ?? "audio",
     audio: {
       url: resolveMedia(item.privateAudioPath, "audio") ?? "",
       durationSeconds: item.audioDurationSeconds,
@@ -322,6 +411,57 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
     return toUser(profile) as T;
   }
 
+  if (method === "GET" && route === "/me/museum") {
+    const profile = requireUser();
+    return museumDto(db, profile) as T;
+  }
+
+  if (method === "PATCH" && route === "/me/museum") {
+    const profile = requireUser();
+    const body = readBody<{ isPublic?: unknown }>(init);
+    if (typeof body.isPublic !== "boolean") {
+      throw new ApiError(400, "VALIDATION_ERROR", "请检查藏馆公开状态");
+    }
+    profile.collectionPublic = body.isPublic;
+    persist();
+    return { isPublic: profile.collectionPublic } as T;
+  }
+
+  {
+    const match = route.match(/^\/me\/museum\/([^/]+)$/);
+    if (match && (method === "GET" || method === "POST" || method === "DELETE")) {
+      const profile = requireUser();
+      const itemId = decodeURIComponent(match[1]);
+      const ids = profile.collectionIds ?? (profile.collectionIds = []);
+      if (method === "GET") {
+        return { saved: ids.includes(itemId) } as T;
+      }
+      const item = findItem(itemId);
+      if (!item || !isPublic(item)) {
+        throw new ApiError(404, "NOT_FOUND", "只能收入已公开的声音");
+      }
+      if (method === "POST") {
+        if (!ids.includes(itemId)) ids.push(itemId);
+      } else {
+        profile.collectionIds = ids.filter((id) => id !== itemId);
+      }
+      persist();
+      return { saved: method === "POST" } as T;
+    }
+  }
+
+  {
+    const match = route.match(/^\/museums\/([^/]+)$/);
+    if (method === "GET" && match) {
+      const username = decodeURIComponent(match[1]).toLowerCase();
+      const profile = db.profiles.find((entry) => entry.username === username);
+      if (!profile || profile.collectionPublic !== true) {
+        throw new ApiError(404, "MUSEUM_PRIVATE", "这座藏馆尚未公开");
+      }
+      return museumDto(db, profile) as T;
+    }
+  }
+
   if (method === "GET" && route === "/home") {
     const publicItems = db.items.filter(isPublic);
     const featured = sortCards(publicItems.filter((item) => item.featured), "latest")
@@ -419,14 +559,60 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
     return regions as T;
   }
 
+  if (method === "GET" && route === "/map/overview") {
+    const regionCounts = new Map<string, number>();
+    const langCounts = new Map<string, Map<string, number>>();
+    const languageTotals = new Set<string>();
+    let items = 0;
+    for (const item of db.items) {
+      if (!isPublic(item)) continue;
+      items += 1;
+      regionCounts.set(item.regionId, (regionCounts.get(item.regionId) ?? 0) + 1);
+      if (item.languageId) languageTotals.add(item.languageId);
+      const key = item.languageId ?? "__null__";
+      const byLang = langCounts.get(item.regionId) ?? new Map<string, number>();
+      byLang.set(key, (byLang.get(key) ?? 0) + 1);
+      langCounts.set(item.regionId, byLang);
+    }
+    const overviewRegions: MapRegionStat[] = db.regions
+      .filter((region) => (regionCounts.get(region.id) ?? 0) > 0)
+      .map((region) => {
+        const byLang = langCounts.get(region.id) ?? new Map<string, number>();
+        const languages: MapLanguageStat[] = [...byLang.entries()]
+          .map(([key, count]) => {
+            if (key === "__null__") return { languageId: null, name: "暂不确定", count };
+            const language = db.languages.find((entry) => entry.id === key);
+            return { languageId: key, name: language?.name ?? "暂不确定", count };
+          })
+          .sort((a, b) => b.count - a.count);
+        return {
+          regionId: region.id,
+          name: region.name,
+          mapKey: region.mapKey,
+          count: regionCounts.get(region.id) ?? 0,
+          languages,
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+    const overview: MapOverview = {
+      regions: overviewRegions,
+      totals: { regions: overviewRegions.length, items, languages: languageTotals.size },
+    };
+    return overview as T;
+  }
+
   if (method === "POST" && route === "/uploads/sign") {
     const user = requireContributor();
     const body = readBody<{
       audio?: { fileName?: string; mimeType?: string; sizeBytes?: number };
       visual?: { type?: VisualType; fileName?: string; mimeType?: string; sizeBytes?: number };
     }>(init);
-    if (!body.audio) throw new ApiError(400, "VALIDATION_ERROR", "请选择录音文件", { audio: "请选择录音文件" });
-    const audioExt = validateUpload(body.audio, "audio");
+    if (!body.audio) throw new ApiError(400, "VALIDATION_ERROR", "请选择录音或视频文件", { audio: "请选择录音或视频文件" });
+    const contentExt = (body.audio.fileName ?? "").toLowerCase().split(".").pop() ?? "";
+    const contentKind = (FILE_RULES.contentVideo.extensions as readonly string[]).includes(contentExt)
+      ? "contentVideo"
+      : "audio";
+    const audioExt = validateUpload(body.audio, contentKind);
     const result: SignResponse = {
       audio: {
         path: `${user.id}/audio/${crypto.randomUUID()}.${audioExt}`,
@@ -454,15 +640,12 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
   if (method === "POST" && route === "/submissions") {
     const user = requireContributor();
     const input = validateSubmissionPayload(readBody(init));
-    const languageExists = input.languageId ? db.languages.some((entry) => entry.id === input.languageId) : true;
-    if (!languageExists) {
-      throw new ApiError(400, "VALIDATION_ERROR", "方言/语言不存在", { languageId: "请选择有效的方言/语言" });
-    }
+    const languageId = resolveLanguageId(db, input.languageId, input.languageName);
     if (!db.regions.some((entry) => entry.id === input.regionId)) {
       throw new ApiError(400, "VALIDATION_ERROR", "地区不存在", { regionId: "请选择有效的地区" });
     }
     if (!input.audio.path.startsWith(`${user.id}/`) && !input.audio.path.startsWith("/mock/")) {
-      throw new ApiError(400, "VALIDATION_ERROR", "录音文件归属不正确", { audio: "请重新上传录音" });
+      throw new ApiError(400, "VALIDATION_ERROR", "内容文件归属不正确", { audio: "请重新上传内容文件" });
     }
     if (input.visual && !input.visual.path.startsWith(`${user.id}/`) && !input.visual.path.startsWith("/mock/")) {
       throw new ApiError(400, "VALIDATION_ERROR", "主视觉文件归属不正确", { visual: "请重新上传主视觉素材" });
@@ -481,7 +664,8 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
       title: input.title,
       summary: input.summary,
       contentType: input.contentType,
-      languageId: input.languageId ?? null,
+      mediaType: input.mediaType ?? "audio",
+      languageId,
       regionId: input.regionId,
       translationZh: input.translationZh?.trim() || null,
       subtitleSegments: segments,
@@ -553,7 +737,12 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
         title: body.title ?? item.title,
         summary: body.summary ?? item.summary,
         contentType: body.contentType ?? item.contentType,
+        mediaType: "mediaType" in body ? body.mediaType : item.mediaType ?? "audio",
         languageId: "languageId" in body ? body.languageId : item.languageId,
+        languageName:
+          "languageName" in body
+            ? body.languageName
+            : languageRef(db, item.languageId)?.name ?? "暂不确定",
         regionId: body.regionId ?? item.regionId,
         subtitleSegments:
           "subtitleSegments" in body ? body.subtitleSegments : item.subtitleSegments,
@@ -580,11 +769,9 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
       if (!db.regions.some((entry) => entry.id === input.regionId)) {
         throw new ApiError(400, "VALIDATION_ERROR", "地区不存在", { regionId: "请选择有效的地区" });
       }
-      if (input.languageId && !db.languages.some((entry) => entry.id === input.languageId)) {
-        throw new ApiError(400, "VALIDATION_ERROR", "方言/语言不存在", { languageId: "请选择有效的方言/语言" });
-      }
+      const languageId = resolveLanguageId(db, input.languageId, input.languageName);
       if (!input.audio.path.startsWith(`${user.id}/`) && !input.audio.path.startsWith("/mock/")) {
-        throw new ApiError(400, "VALIDATION_ERROR", "录音文件归属不正确", { audio: "请重新上传录音" });
+        throw new ApiError(400, "VALIDATION_ERROR", "内容文件归属不正确", { audio: "请重新上传内容文件" });
       }
       const segments =
         input.subtitleSegments && input.subtitleSegments.length > 0
@@ -598,7 +785,8 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
       item.title = input.title;
       item.summary = input.summary;
       item.contentType = input.contentType;
-      item.languageId = input.languageId ?? null;
+      item.mediaType = input.mediaType ?? item.mediaType ?? "audio";
+      item.languageId = languageId;
       item.regionId = input.regionId;
       item.translationZh = input.translationZh?.trim() || null;
       item.subtitleSegments = segments;
@@ -696,7 +884,7 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
       if (!item) throw new ApiError(404, "NOT_FOUND", "内容不存在");
       if (item.status !== "pending") throw new ApiError(409, "STATUS_CONFLICT", "仅待审核投稿可以发布");
       if (!item.recordingAuthorized) {
-        throw new ApiError(400, "VALIDATION_ERROR", "录音授权声明未勾选，不能发布");
+        throw new ApiError(400, "VALIDATION_ERROR", "内容授权声明未勾选，不能发布");
       }
       item.publicAudioUrl = item.privateAudioPath;
       item.publicVisualUrl = item.visualType ? item.privateVisualPath : null;
@@ -742,6 +930,321 @@ export async function mockRequest<T>(path: string, init?: RequestInit): Promise<
       });
       persist();
       return { id: item.id, status: "needs_changes" } as T;
+    }
+  }
+
+  if (method === "GET" && route === "/admin/overview") {
+    requireReviewer();
+    const publicItems = db.items.filter(isPublic);
+    const regionCounts = new Map<string, number>();
+    const languageCounts = new Map<string, number>();
+    for (const item of publicItems) {
+      regionCounts.set(item.regionId, (regionCounts.get(item.regionId) ?? 0) + 1);
+      if (item.languageId) {
+        languageCounts.set(item.languageId, (languageCounts.get(item.languageId) ?? 0) + 1);
+      }
+    }
+
+    const byRegion = db.regions
+      .filter((region) => (regionCounts.get(region.id) ?? 0) > 0)
+      .map((region) => ({
+        regionId: region.id,
+        name: region.name,
+        count: regionCounts.get(region.id) ?? 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const byLanguage = db.languages
+      .filter((language) => (languageCounts.get(language.id) ?? 0) > 0)
+      .map((language) => ({
+        languageId: language.id,
+        name: language.name,
+        count: languageCounts.get(language.id) ?? 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const queue = [...db.items]
+      .filter((item) => item.status === "pending")
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
+      .slice(0, 5)
+      .map((item) => adminItemDto(db, item));
+
+    const recent = [...db.items]
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+      .slice(0, 6)
+      .map((item) => adminItemDto(db, item));
+
+    const statusCounts = { pending: 0, needs_changes: 0, published: 0, withdrawn: 0 };
+    for (const item of db.items) {
+      statusCounts[item.status] += 1;
+    }
+
+    const overview: AdminOverview = {
+      totals: {
+        items: db.items.length,
+        published: statusCounts.published,
+        pending: statusCounts.pending,
+        needsChanges: statusCounts.needs_changes,
+        withdrawn: statusCounts.withdrawn,
+        featured: publicItems.filter((item) => item.featured).length,
+        users: db.profiles.length,
+        reviewers: db.profiles.filter((profile) => profile.role === "reviewer").length,
+        languages: db.languages.length,
+        regions: db.regions.length,
+        coveredRegions: byRegion.length,
+      },
+      byRegion,
+      byLanguage,
+      queue,
+      recent,
+    };
+    return overview as T;
+  }
+
+  if (method === "GET" && route === "/admin/collections") {
+    requireReviewer();
+    const q = (query.get("q") ?? "").trim().toLowerCase();
+    const status = query.get("status") ?? "all";
+    const type = query.get("type");
+    const languageId = query.get("languageId");
+    const regionId = query.get("regionId");
+    const featuredRaw = query.get("featured");
+    const featured = featuredRaw === "true" ? true : featuredRaw === "false" ? false : undefined;
+    const sort = query.get("sort") ?? "updated";
+    const { page, limit } = pageParams(query);
+
+    const rows = db.items.filter((item) => {
+      if (status !== "all" && item.status !== status) return false;
+      if (type && item.contentType !== type) return false;
+      if (languageId && item.languageId !== languageId) return false;
+      if (regionId && item.regionId !== regionId) return false;
+      if (featured !== undefined && item.featured !== featured) return false;
+      if (q) {
+        const language = languageRef(db, item.languageId)?.name ?? "";
+        const region = regionRef(db, item.regionId).name;
+        const submitter = db.profiles.find((profile) => profile.id === item.submitterId);
+        const haystack = [item.title, item.summary, language, region, submitter?.displayName ?? ""]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+
+    rows.sort((a, b) => {
+      if (sort === "oldest") return a.createdAt < b.createdAt ? -1 : 1;
+      if (sort === "created") return a.createdAt < b.createdAt ? 1 : -1;
+      return a.updatedAt < b.updatedAt ? 1 : -1;
+    });
+
+    return paginate(rows.map((item) => adminItemDto(db, item)), page, limit) as T;
+  }
+
+  {
+    const featuredMatch = route.match(/^\/admin\/collections\/([^/]+)\/featured$/);
+    if (featuredMatch && method === "PATCH") {
+      requireReviewer();
+      const item = findItem(decodeURIComponent(featuredMatch[1]));
+      if (!item) throw new ApiError(404, "NOT_FOUND", "内容不存在");
+      const body = readBody<{ featured?: unknown }>(init);
+      if (typeof body.featured !== "boolean") {
+        throw new ApiError(400, "VALIDATION_ERROR", "精选状态必须是布尔值", {
+          featured: "精选状态必须是布尔值",
+        });
+      }
+      if (body.featured && item.status !== "published") {
+        throw new ApiError(409, "STATUS_CONFLICT", "仅已发布内容可设为精选");
+      }
+      item.featured = body.featured;
+      item.updatedAt = nowIso();
+      persist();
+      return { id: item.id, featured: item.featured } as T;
+    }
+
+    const unpublishMatch = route.match(/^\/admin\/collections\/([^/]+)\/unpublish$/);
+    if (unpublishMatch && method === "POST") {
+      const reviewer = requireReviewer();
+      const item = findItem(decodeURIComponent(unpublishMatch[1]));
+      if (!item) throw new ApiError(404, "NOT_FOUND", "内容不存在");
+      if (item.status !== "published") {
+        throw new ApiError(409, "STATUS_CONFLICT", "仅已发布内容可以下架");
+      }
+      const parsed = adminUnpublishReasonSchema.safeParse(readBody(init));
+      if (!parsed.success) {
+        throw new ApiError(400, "VALIDATION_ERROR", "请填写下架原因", flattenZodErrors(parsed.error));
+      }
+      const now = nowIso();
+      item.status = "withdrawn";
+      item.visibility = "private";
+      item.publicAudioUrl = null;
+      item.publicVisualUrl = null;
+      item.featured = false;
+      item.updatedAt = now;
+      db.logs.push({
+        id: newId("log"),
+        collectionItemId: item.id,
+        reviewerId: reviewer.id,
+        action: "unpublish",
+        reason: parsed.data.reason,
+        fromStatus: "published",
+        toStatus: "withdrawn",
+        createdAt: now,
+      });
+      persist();
+      return { id: item.id, status: "withdrawn" } as T;
+    }
+  }
+
+  if (route === "/admin/users" && method === "GET") {
+    requireReviewer();
+    const items = [...db.profiles]
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+      .map((profile) => adminUserDto(db, profile));
+    return items as T;
+  }
+
+  if (route === "/admin/users" && method === "POST") {
+    requireReviewer();
+    const parsed = adminCreateUserSchema.safeParse(readBody(init));
+    if (!parsed.success) {
+      throw new ApiError(400, "VALIDATION_ERROR", "请检查账号信息", flattenZodErrors(parsed.error));
+    }
+    const { username, password, displayName, role } = parsed.data;
+    if (db.profiles.some((profile) => profile.username === username)) {
+      throw new ApiError(409, "USERNAME_TAKEN", "用户名已存在", { username: "用户名已存在" });
+    }
+    const profile: MockProfile = {
+      id: newId("profile"),
+      username,
+      password,
+      displayName: displayName ?? username,
+      role,
+      createdAt: nowIso(),
+    };
+    db.profiles.push(profile);
+    persist();
+    return adminUserDto(db, profile) as T;
+  }
+
+  {
+    const roleMatch = route.match(/^\/admin\/users\/([^/]+)\/role$/);
+    if (roleMatch && method === "PATCH") {
+      const actor = requireReviewer();
+      const target = db.profiles.find((profile) => profile.id === decodeURIComponent(roleMatch[1]));
+      if (!target) throw new ApiError(404, "NOT_FOUND", "账号不存在");
+      const body = readBody<{ role?: unknown }>(init);
+      if (body.role !== "contributor" && body.role !== "reviewer") {
+        throw new ApiError(400, "VALIDATION_ERROR", "角色参数无效", { role: "角色参数无效" });
+      }
+      if (target.id === actor.id && body.role !== target.role) {
+        throw new ApiError(400, "VALIDATION_ERROR", "不能修改自己的角色", {
+          role: "不能修改自己的角色",
+        });
+      }
+      if (target.role === "reviewer" && body.role === "contributor") {
+        const reviewers = db.profiles.filter((profile) => profile.role === "reviewer").length;
+        if (reviewers <= 1) {
+          throw new ApiError(409, "STATUS_CONFLICT", "至少需要保留一位管理员");
+        }
+      }
+      target.role = body.role;
+      persist();
+      return adminUserDto(db, target) as T;
+    }
+
+    const passwordMatch = route.match(/^\/admin\/users\/([^/]+)\/password$/);
+    if (passwordMatch && method === "POST") {
+      requireReviewer();
+      const target = db.profiles.find(
+        (profile) => profile.id === decodeURIComponent(passwordMatch[1]),
+      );
+      if (!target) throw new ApiError(404, "NOT_FOUND", "账号不存在");
+      const body = readBody<{ password?: unknown }>(init);
+      if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 72) {
+        throw new ApiError(400, "VALIDATION_ERROR", "密码需为 8–72 位", {
+          password: "密码需为 8–72 位",
+        });
+      }
+      target.password = body.password;
+      persist();
+      return { id: target.id } as T;
+    }
+  }
+
+  if (route === "/admin/languages" && method === "GET") {
+    requireReviewer();
+    const items = [...db.languages]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((language) => adminLanguageDto(db, language));
+    return items as T;
+  }
+
+  if (route === "/admin/languages" && method === "POST") {
+    requireReviewer();
+    const parsed = adminLanguageSchema.safeParse(readBody(init));
+    if (!parsed.success) {
+      throw new ApiError(400, "VALIDATION_ERROR", "请检查方言信息", flattenZodErrors(parsed.error));
+    }
+    if (db.languages.some((language) => language.name === parsed.data.name)) {
+      throw new ApiError(409, "STATUS_CONFLICT", "该方言已存在");
+    }
+    const maxSortOrder = db.languages.reduce(
+      (max, language) => Math.max(max, language.sortOrder),
+      0,
+    );
+    const language = {
+      id: newId("lang"),
+      name: parsed.data.name,
+      sortOrder: parsed.data.sortOrder ?? maxSortOrder + 1,
+    };
+    db.languages.push(language);
+    persist();
+    return adminLanguageDto(db, language) as T;
+  }
+
+  {
+    const languageMatch = route.match(/^\/admin\/languages\/([^/]+)$/);
+    if (languageMatch && method === "PATCH") {
+      requireReviewer();
+      const language = db.languages.find(
+        (entry) => entry.id === decodeURIComponent(languageMatch[1]),
+      );
+      if (!language) throw new ApiError(404, "NOT_FOUND", "方言不存在");
+      const parsed = adminLanguageSchema
+        .partial()
+        .refine((value) => value.name !== undefined || value.sortOrder !== undefined, {
+          message: "至少提供一个待更新字段",
+        })
+        .safeParse(readBody(init));
+      if (!parsed.success) {
+        throw new ApiError(400, "VALIDATION_ERROR", "请检查方言信息", flattenZodErrors(parsed.error));
+      }
+      if (
+        parsed.data.name !== undefined &&
+        db.languages.some(
+          (entry) => entry.id !== language.id && entry.name === parsed.data.name,
+        )
+      ) {
+        throw new ApiError(409, "STATUS_CONFLICT", "该方言已存在");
+      }
+      if (parsed.data.name !== undefined) language.name = parsed.data.name;
+      if (parsed.data.sortOrder !== undefined) language.sortOrder = parsed.data.sortOrder;
+      persist();
+      return adminLanguageDto(db, language) as T;
+    }
+
+    if (languageMatch && method === "DELETE") {
+      requireReviewer();
+      const languageId = decodeURIComponent(languageMatch[1]);
+      const language = db.languages.find((entry) => entry.id === languageId);
+      if (!language) throw new ApiError(404, "NOT_FOUND", "方言不存在");
+      if (db.items.some((item) => item.languageId === languageId)) {
+        throw new ApiError(409, "STATUS_CONFLICT", "该方言下仍有收藏品，请先调整归类");
+      }
+      const index = db.languages.findIndex((entry) => entry.id === languageId);
+      db.languages.splice(index, 1);
+      persist();
+      return { id: languageId } as T;
     }
   }
 

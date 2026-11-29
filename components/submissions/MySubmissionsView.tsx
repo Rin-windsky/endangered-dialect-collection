@@ -107,7 +107,7 @@ function MySubmissionsInner() {
       <div className="container">
         <header className="page-head">
           <div className="page-head-main">
-            <p className="eyebrow">MY SUBMISSIONS · 投稿管理</p>
+            <p className="eyebrow">投稿管理</p>
             <h1 className="page-title">我的投稿</h1>
             <p className="page-lead">查看每一条声音的去向：待审核、需要补充，或已经被收藏。</p>
           </div>
@@ -162,7 +162,7 @@ function MySubmissionsInner() {
               <ul className="submission-list">
                 {data.items.map((item) => (
                   <li key={item.id} className={`submission-row status-row-${item.status}`}>
-                    <Link href={`/my-submissions/${item.id}`} className="submission-thumb" aria-label={`查看 ${item.title}`}>
+                    <Link href={`/my-submissions/detail?id=${encodeURIComponent(item.id)}`} className="submission-thumb" aria-label={`查看 ${item.title}`}>
                       {item.visualType && item.visualUrl ? (
                         <VisualStage
                           type={item.visualType}
@@ -180,7 +180,7 @@ function MySubmissionsInner() {
 
                     <div className="submission-info">
                       <div className="submission-info-top">
-                        <Link href={`/my-submissions/${item.id}`} className="submission-title">
+                        <Link href={`/my-submissions/detail?id=${encodeURIComponent(item.id)}`} className="submission-title">
                           {item.title}
                         </Link>
                         <StatusBadge status={item.status} />
@@ -207,11 +207,11 @@ function MySubmissionsInner() {
                     </div>
 
                     <div className="submission-actions">
-                      <Link href={`/my-submissions/${item.id}`} className="btn btn-outline btn-sm">
+                      <Link href={`/my-submissions/detail?id=${encodeURIComponent(item.id)}`} className="btn btn-outline btn-sm">
                         查看
                       </Link>
                       {item.status === "needs_changes" ? (
-                        <Link href={`/my-submissions/${item.id}/edit`} className="btn btn-primary btn-sm">
+                        <Link href={`/my-submissions/edit?id=${encodeURIComponent(item.id)}`} className="btn btn-primary btn-sm">
                           修改并重新提交
                         </Link>
                       ) : null}

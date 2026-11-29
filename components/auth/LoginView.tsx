@@ -9,11 +9,12 @@ import { isApiError } from "@/lib/api/errors";
 import { isMockMode } from "@/lib/constants";
 import { loginSchema, registerSchema, flattenZodErrors } from "@/lib/validation";
 import { Icon } from "@/components/ui/Icon";
+import { BrandMark } from "@/components/ui/BrandMark";
 
 type Mode = "login" | "register";
 
 const DEMO_ACCOUNTS = [
-  { label: "审核员 · 青禾", username: "reviewer", password: "review123" },
+  { label: "默认管理员 · 青禾", username: "admin", password: "admin123" },
   { label: "体验投稿者 · 阿禾", username: "demo_user", password: "password123" },
 ];
 
@@ -41,7 +42,7 @@ export function LoginView() {
 
   useEffect(() => {
     if (loading || !user) return;
-    const target = next || (user.role === "reviewer" ? "/review" : "/submit");
+    const target = next || "/";
     router.replace(target);
   }, [loading, user, next, router]);
 
@@ -85,7 +86,7 @@ export function LoginView() {
           ? await login(username.trim(), password)
           : await register(username.trim(), password, displayName.trim() || undefined);
       toast(mode === "login" ? `欢迎回来，${account.displayName}` : "账号创建成功，欢迎成为讲述者", "success");
-      const target = next || (account.role === "reviewer" ? "/review" : "/submit");
+      const target = next || "/";
       router.replace(target);
     } catch (error) {
       if (isApiError(error) && error.fields) setFields(error.fields);
@@ -101,7 +102,7 @@ export function LoginView() {
         <aside className="auth-brand">
           <div className="auth-brand-inner">
             <Link href="/" className="auth-logo">
-              <span className="brand-seal">鄉</span>
+              <BrandMark className="brand-seal" />
               <span>乡音</span>
             </Link>
             <blockquote className="auth-quote">
@@ -110,7 +111,7 @@ export function LoginView() {
             </blockquote>
             <p className="auth-brand-text">
               乡音收藏馆现在开放收录。
-              你可以上传自己的录音，也可以作为审核员，帮每一段声音被认真听见。
+              你可以上传自己的录音，也可以作为管理员，审核内容、守护每一段声音。
             </p>
             <div className="auth-brand-foot">
               <span className="auth-ring" aria-hidden="true" />
@@ -232,7 +233,7 @@ export function LoginView() {
             <div className="demo-box">
               <div className="demo-box-head">
                 <span>演示账号</span>
-                <span className="demo-tag">MOCK</span>
+                <span className="demo-tag">演示</span>
               </div>
               <p className="demo-tip">一键填入，直接体验投稿与审核流程。</p>
               <div className="demo-accounts">

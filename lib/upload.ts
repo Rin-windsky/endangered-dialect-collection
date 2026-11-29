@@ -45,25 +45,25 @@ export async function uploadToSignedUrl(
   });
 }
 
-export function readAudioDuration(file: File): Promise<number | null> {
+export function readMediaDuration(file: File, type: "audio" | "video"): Promise<number | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
-    const audio = document.createElement("audio");
-    audio.preload = "metadata";
+    const element = document.createElement(type === "video" ? "video" : "audio");
+    element.preload = "metadata";
     const cleanup = () => {
       URL.revokeObjectURL(url);
-      audio.removeAttribute("src");
+      element.removeAttribute("src");
     };
-    audio.onloadedmetadata = () => {
-      const duration = Number.isFinite(audio.duration) ? Math.round(audio.duration) : null;
+    element.onloadedmetadata = () => {
+      const duration = Number.isFinite(element.duration) ? Math.round(element.duration) : null;
       cleanup();
       resolve(duration);
     };
-    audio.onerror = () => {
+    element.onerror = () => {
       cleanup();
       resolve(null);
     };
-    audio.src = url;
+    element.src = url;
   });
 }
 

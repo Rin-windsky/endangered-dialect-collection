@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/providers/auth-provider";
 import { cx, SITE_SLOGAN } from "@/lib/constants";
 import { Icon } from "@/components/ui/Icon";
+import { BrandMark } from "@/components/ui/BrandMark";
 
 const NAV = [
   { href: "/", label: "首页", match: (path: string) => path === "/" },
@@ -44,7 +45,7 @@ export function SiteHeader() {
     <header className="site-header">
       <div className="container header-inner">
         <Link href="/" className="brand" aria-label={`${SITE_SLOGAN} 回到首页`}>
-          <span className="brand-mark" aria-hidden="true">乡</span>
+          <BrandMark className="brand-mark" />
           <span className="brand-text">
             <span className="brand-name">乡音</span>
             <span className="brand-sub">方言收藏馆</span>
@@ -64,9 +65,15 @@ export function SiteHeader() {
             <span className="header-skeleton" aria-hidden="true" />
           ) : user ? (
             <>
+              <Link
+                href="/my-museum"
+                className={cx("nav-link", pathname.startsWith("/my-museum") && "is-active")}
+              >
+                私人藏馆
+              </Link>
               {user.role === "reviewer" ? (
-                <Link href="/review" className={cx("nav-link nav-review", pathname.startsWith("/review") && "is-active")}>
-                  审核工作台
+                <Link href="/admin" className={cx("nav-link nav-review", pathname.startsWith("/admin") && "is-active")}>
+                  管理端
                 </Link>
               ) : (
                 <Link
@@ -76,7 +83,7 @@ export function SiteHeader() {
                   我的投稿
                 </Link>
               )}
-              <span className="user-chip" title={user.role === "reviewer" ? "审核员" : "投稿者"}>
+              <span className="user-chip" title={user.role === "reviewer" ? "管理员" : "投稿者"}>
                 <span className="user-avatar" aria-hidden="true">{user.displayName.slice(0, 1)}</span>
                 <span className="user-name">{user.displayName}</span>
               </span>
@@ -111,12 +118,13 @@ export function SiteHeader() {
             <Icon name={open ? "close" : "menu"} size={20} />
           </button>
         </div>
+        <span className="header-flute" aria-hidden="true" />
       </div>
 
       {open ? (
         <div className="mobile-nav">
           <div className="container mobile-nav-inner">
-            {[...nav, ...(user?.role === "reviewer" ? [{ href: "/review", label: "审核工作台", match: (path: string) => path.startsWith("/review") }] : []), ...(user?.role === "contributor" ? [{ href: "/my-submissions", label: "我的投稿", match: (path: string) => path.startsWith("/my-submissions") }] : [])].map((item) => (
+            {[...nav, ...(user ? [{ href: "/my-museum", label: "私人藏馆", match: (path: string) => path.startsWith("/my-museum") }] : []), ...(user?.role === "reviewer" ? [{ href: "/admin", label: "管理端", match: (path: string) => path.startsWith("/admin") }] : []), ...(user?.role === "contributor" ? [{ href: "/my-submissions", label: "我的投稿", match: (path: string) => path.startsWith("/my-submissions") }] : [])].map((item) => (
               <Link key={item.href} href={item.href} className={cx("mobile-nav-link", item.match(pathname) && "is-active")}>
                 {item.label}
                 <Icon name="arrow-right" size={16} />

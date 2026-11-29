@@ -9,6 +9,7 @@ import { SITE_SLOGAN } from "@/lib/constants";
 import { ItemCard as ItemCardView } from "@/components/collections/ItemCard";
 import { EmptyState, ErrorState, SkeletonGrid } from "@/components/ui/State";
 import { Icon } from "@/components/ui/Icon";
+import { BrandMark } from "@/components/ui/BrandMark";
 
 export function HomeView() {
   const [home, setHome] = useState<HomePayload | null>(null);
@@ -54,7 +55,7 @@ export function HomeView() {
       <section className="hero">
         <div className="container hero-grid">
           <div className="hero-copy">
-            <p className="eyebrow">2026 Qoder 高校创造力大赛 · Hack4Good 技术向善</p>
+            <p className="eyebrow">2026 高校创造力大赛 · 技术向善</p>
             <h1 className="hero-title">
               <span>收藏那些</span>
               <span className="hero-em">正在远去</span>
@@ -93,8 +94,6 @@ export function HomeView() {
 
           <div className="hero-art" aria-hidden="true">
             <span className="hero-orbit orbit-1" />
-            <span className="hero-orbit orbit-2" />
-            <span className="hero-orbit orbit-3" />
             <div className="hero-frame">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/visuals/hero-village.webp" alt="" />
@@ -105,9 +104,7 @@ export function HomeView() {
               <span>乡音无改鬓毛衰</span>
               <small>贺知章《回乡偶书》</small>
             </div>
-            <div className="hero-seal">
-              <span>乡</span>
-            </div>
+            <BrandMark className="hero-seal" />
             <div className="hero-caption">
               <Icon name="volume" size={14} />
               听见一方水土
@@ -133,7 +130,7 @@ export function HomeView() {
                   <div className="container">
                     <div className="section-head">
                       <div>
-                        <p className="eyebrow">SELECTED · 本期精选</p>
+                        <p className="eyebrow">本期精选</p>
                         <h2 className="section-title">先听这一段</h2>
                       </div>
                       <Link href="/collections?sort=featured" className="section-link">
@@ -154,7 +151,7 @@ export function HomeView() {
                 <div className="container">
                   <div className="section-head">
                     <div>
-                      <p className="eyebrow">LATEST · 新近入馆</p>
+                      <p className="eyebrow">新近入馆</p>
                       <h2 className="section-title">最近被收藏的声音</h2>
                     </div>
                     <Link href="/collections" className="section-link">
@@ -185,7 +182,7 @@ export function HomeView() {
               <section className="map-band">
                 <div className="container map-band-inner">
                   <div className="map-band-copy">
-                    <p className="eyebrow eyebrow-light">GEOGRAPHY · 声音地图</p>
+                    <p className="eyebrow eyebrow-light">声音地图</p>
                     <h2>从一张地图，<br />听见一方水土。</h2>
                     <p>
                       每一条收藏品都对应一个省级地区。地图上的数字来自公开收藏的真实统计，
@@ -228,7 +225,7 @@ export function HomeView() {
               <section className="submit-band">
                 <div className="container submit-band-inner">
                   <div>
-                    <p className="eyebrow">CONTRIBUTE · 共建收藏馆</p>
+                    <p className="eyebrow">共建收藏馆</p>
                     <h2>你家里，<br />也有一句舍不得忘的话吗？</h2>
                   </div>
                   <div className="submit-band-side">

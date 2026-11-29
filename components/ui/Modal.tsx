@@ -4,13 +4,14 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 
-function DialogShell({
+export function DialogShell({
   title,
   description,
   children,
   onClose,
   footer,
   tone = "default",
+  className,
 }: {
   title: string;
   description?: string;
@@ -18,6 +19,7 @@ function DialogShell({
   onClose: () => void;
   footer: ReactNode;
   tone?: "default" | "danger";
+  className?: string;
 }) {
   const titleId = useId();
   const [mounted, setMounted] = useState(false);
@@ -40,7 +42,12 @@ function DialogShell({
 
   return createPortal(
     <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className={`dialog dialog-${tone}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div
+        className={`dialog dialog-${tone}${className ? ` ${className}` : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <div className="dialog-head">
           <h2 id={titleId} className="dialog-title">{title}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
@@ -106,11 +113,25 @@ export function ConfirmDialog({
 
 export function ReasonDialog({
   title = "退回补充",
+  description = "请写明需要修改的具体字段和问题。选填资料缺失本身不能作为退回理由。",
+  label = "退回原因",
+  hint = "5–500 字，投稿者可见",
+  placeholder = "例如：内容说明没有写清录音场景与说话人关系，请补充后再提交。",
+  submitText = "确认退回",
+  minLength = 5,
+  maxLength = 500,
   loading = false,
   onSubmit,
   onClose,
 }: {
   title?: string;
+  description?: string;
+  label?: string;
+  hint?: string;
+  placeholder?: string;
+  submitText?: string;
+  minLength?: number;
+  maxLength?: number;
   loading?: boolean;
   onSubmit: (reason: string) => void;
   onClose: () => void;
@@ -121,12 +142,12 @@ export function ReasonDialog({
 
   const submit = () => {
     const trimmed = reason.trim();
-    if (trimmed.length < 5) {
-      setError("退回原因至少 5 个字");
+    if (trimmed.length < minLength) {
+      setError(`${label}至少 ${minLength} 个字`);
       return;
     }
-    if (trimmed.length > 500) {
-      setError("退回原因不能超过 500 个字");
+    if (trimmed.length > maxLength) {
+      setError(`${label}不能超过 ${maxLength} 个字`);
       return;
     }
     setError(null);
@@ -136,7 +157,7 @@ export function ReasonDialog({
   return (
     <DialogShell
       title={title}
-      description="请写明需要修改的具体字段和问题。选填资料缺失本身不能作为退回理由。"
+      description={description}
       onClose={onClose}
       footer={
         <>
@@ -144,21 +165,21 @@ export function ReasonDialog({
             取消
           </button>
           <button type="button" className="btn btn-primary" onClick={submit} disabled={loading}>
-            {loading ? "提交中…" : "确认退回"}
+            {loading ? "提交中…" : submitText}
           </button>
         </>
       }
     >
       <label className="field" htmlFor={reasonId}>
-        <span className="field-label">退回原因 <em>必填</em></span>
+        <span className="field-label">{label} <em>必填</em></span>
         <textarea
           id={reasonId}
           className="textarea"
           rows={5}
           value={reason}
-          maxLength={500}
+          maxLength={maxLength}
           autoFocus
-          placeholder="例如：内容说明没有写清录音场景与说话人关系，请补充后再提交。"
+          placeholder={placeholder}
           onChange={(event) => {
             setReason(event.target.value);
             if (error) setError(null);
@@ -171,9 +192,9 @@ export function ReasonDialog({
         {error ? (
           <span className="field-error" id={`${reasonId}-error`} aria-live="polite">{error}</span>
         ) : (
-          <span className="field-hint">5–500 字，投稿者可见</span>
+          <span className="field-hint">{hint}</span>
         )}
-        <span className="char-count">{reason.trim().length}/500</span>
+        <span className="char-count">{reason.trim().length}/{maxLength}</span>
       </div>
     </DialogShell>
   );

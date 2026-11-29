@@ -12,10 +12,11 @@ import {
   isMockMode,
 } from "@/lib/constants";
 import { flattenZodErrors, submissionInputSchema } from "@/lib/validation";
-import { readAudioDuration, uploadToSignedUrl, validateFile } from "@/lib/upload";
+import { readMediaDuration, uploadToSignedUrl, validateFile } from "@/lib/upload";
 import type {
   ContentType,
   LanguageOption,
+  MediaType,
   RegionOption,
   SignResponse,
   SubmissionDetail,
@@ -41,6 +42,15 @@ function ext(name: string): string {
   return name.includes(".") ? name.split(".").pop()?.toLowerCase() ?? "" : "";
 }
 
+function resolveLanguage(name: string, options: LanguageOption[]) {
+  const text = name.trim();
+  if (!text || text === "暂不确定") return { languageId: null, languageName: null };
+  return {
+    languageId: options.find((option) => option.name === text)?.id ?? null,
+    languageName: text,
+  };
+}
+
 export function SubmissionForm({
   mode,
   initial,
@@ -60,7 +70,9 @@ export function SubmissionForm({
 
   const [title, setTitle] = useState(initial?.title ?? "");
   const [contentType, setContentType] = useState<ContentType>(initial?.contentType ?? "story");
-  const [languageId, setLanguageId] = useState(initial?.language?.id ?? "");
+  const [languageName, setLanguageName] = useState(
+    initial ? initial.language?.name ?? "暂不确定" : "",
+  );
   const [regionId, setRegionId] = useState(initial?.region.id ?? "");
   const [summary, setSummary] = useState(initial?.summary ?? "");
   const [translation, setTranslation] = useState(initial?.translationZh ?? "");
@@ -75,8 +87,9 @@ export function SubmissionForm({
     initial?.subtitleSegments.map((segment) => ({ start: segment.start, text: segment.text })) ?? [],
   );
 
-  const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [audioDuration, setAudioDuration] = useState<number | null>(initial?.audio.durationSeconds ?? null);
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [mediaType, setMediaType] = useState<MediaType>(initial?.mediaType ?? "audio");
+  const [mediaDuration, setMediaDuration] = useState<number | null>(initial?.audio.durationSeconds ?? null);
   const [visualMode, setVisualMode] = useState<VisualType | "">(initial?.visual?.type ?? "");
   const [visualFile, setVisualFile] = useState<File | null>(null);
   const [removeVisual, setRemoveVisual] = useState(false);
@@ -85,10 +98,10 @@ export function SubmissionForm({
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [stageText, setStageText] = useState("");
-  const [audioProgress, setAudioProgress] = useState<number | undefined>(undefined);
+  const [mediaProgress, setMediaProgress] = useState<number | undefined>(undefined);
   const [visualProgress, setVisualProgress] = useState<number | undefined>(undefined);
 
-  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(initial?.audio.url ?? null);
+  const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(initial?.audio.url ?? null);
   const [visualPreviewUrl, setVisualPreviewUrl] = useState<string | null>(
     initial?.visual && !removeVisual ? initial.visual.url : null,
   );
@@ -118,14 +131,16 @@ export function SubmissionForm({
   }, [optionsAttempt]);
 
   useEffect(() => {
-    if (!audioFile) {
-      setAudioPreviewUrl(initial?.audio.url ?? null);
+    if (!mediaFile) {
+      setMediaPreviewUrl(
+        initial && mediaType === (initial.mediaType ?? "audio") ? initial.audio.url : null,
+      );
       return;
     }
-    const url = URL.createObjectURL(audioFile);
-    setAudioPreviewUrl(url);
+    const url = URL.createObjectURL(mediaFile);
+    setMediaPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [audioFile, initial?.audio.url]);
+  }, [mediaFile, mediaType, initial]);
 
   useEffect(() => {
     if (!visualFile) {
@@ -142,6 +157,13 @@ export function SubmissionForm({
   );
   const hasVisual = Boolean(visualFile || existingVisualVisible);
 
+  const keepExistingMedia = Boolean(
+    initial && mediaType === (initial.mediaType ?? "audio") && initial.audio.url,
+  );
+  const hasMedia = Boolean(mediaFile) || keepExistingMedia;
+  const mediaNoun = mediaType === "video" ? "视频" : "录音";
+  const mediaUploadRules = mediaType === "video" ? FILE_RULES.contentVideo : FILE_RULES.audio;
+
   const clearError = (key: string) => {
     setErrors((current) => {
       if (!current[key]) return current;
@@ -151,16 +173,25 @@ export function SubmissionForm({
     });
   };
 
-  const handleAudioSelect = async (file: File) => {
-    const message = validateFile(file, FILE_RULES.audio);
+  const handleMediaSelect = async (file: File) => {
+    const message = validateFile(file, mediaUploadRules);
     if (message) {
       setErrors((current) => ({ ...current, audio: message }));
       return;
     }
     clearError("audio");
-    setAudioFile(file);
-    const duration = await readAudioDuration(file);
-    if (duration != null) setAudioDuration(duration);
+    setMediaFile(file);
+    const duration = await readMediaDuration(file, mediaType);
+    if (duration != null) setMediaDuration(duration);
+  };
+
+  const chooseMediaType = (type: MediaType) => {
+    if (type === mediaType) return;
+    setMediaType(type);
+    setMediaFile(null);
+    setMediaProgress(undefined);
+    setMediaDuration(null);
+    clearError("audio");
   };
 
   const handleVisualSelect = (file: File) => {
@@ -198,10 +229,10 @@ export function SubmissionForm({
       { label: "已选择内容类型", done: Boolean(contentType) },
       { label: "已选择地区", done: Boolean(regionId) },
       { label: "内容说明已填写", done: summary.trim().length >= 1 },
-      { label: "已选择录音文件", done: Boolean(audioFile || initial?.audio.url) },
-      { label: "已勾选录音授权声明", done: recordingAuthorized },
+      { label: "已添加录音或视频", done: hasMedia },
+      { label: "已勾选内容授权声明", done: recordingAuthorized },
     ],
-    [title, contentType, regionId, summary, audioFile, initial?.audio, recordingAuthorized],
+    [title, contentType, regionId, summary, hasMedia, recordingAuthorized],
   );
 
   const mapServerFields = (fields?: Record<string, string>) => {
@@ -237,7 +268,7 @@ export function SubmissionForm({
       title,
       summary,
       contentType,
-      languageId: languageId || null,
+      ...resolveLanguage(languageName, languages),
       regionId,
       subtitleSegments: rows.length ? rows : null,
       translationZh: translation.trim() || null,
@@ -247,15 +278,16 @@ export function SubmissionForm({
         name: creditMode === "nickname" ? creditName.trim() : null,
       },
       recordingAuthorized,
-      audio: { path: audioFile || initial?.audio.url ? "pending" : "", durationSeconds: audioDuration },
+      mediaType,
+      audio: { path: hasMedia ? "pending" : "", durationSeconds: mediaDuration },
       visual: hasVisual && visualMode ? { type: visualMode, path: "pending" } : null,
     };
 
     const parsed = submissionInputSchema.safeParse(candidate);
     const nextErrors: FormErrors = parsed.success ? {} : mapServerFields(flattenZodErrors(parsed.error));
 
-    if (!audioFile && !initial?.audio.url) {
-      nextErrors.audio = nextErrors.audio ?? "请上传录音文件";
+    if (!hasMedia) {
+      nextErrors.audio = nextErrors.audio ?? `请上传${mediaNoun}文件`;
     }
     if (visualMode && !hasVisual && !(visualFile || existingVisualVisible)) {
       nextErrors.visual = nextErrors.visual ?? "请选择主视觉文件";
@@ -268,37 +300,37 @@ export function SubmissionForm({
     setSubmitting(true);
     setErrors({});
     try {
-      const needUpload = Boolean(audioFile || visualFile) || mode === "create";
+      const needUpload = Boolean(mediaFile || visualFile) || mode === "create";
       let audioPath: string | undefined;
       let visualPath: string | undefined;
-      let duration = audioDuration;
+      let duration = mediaDuration;
 
       if (needUpload) {
-        let uploadAudio = audioFile;
-        if (!uploadAudio && initial && visualFile) {
-          setStageText("正在读取现有录音…");
+        let uploadMedia = mediaFile;
+        if (!uploadMedia && initial && visualFile) {
+          setStageText("正在读取现有内容文件…");
           try {
-            uploadAudio = await urlToFile(initial.audio.url, `recording-${initial.id}.wav`);
+            uploadMedia = await urlToFile(initial.audio.url, `content-${initial.id}.wav`);
           } catch {
             setSubmitting(false);
             setStageText("");
-            failWith({ audio: "无法读取现有录音，请重新选择录音文件后提交" });
+            failWith({ audio: "无法读取现有内容文件，请重新选择后提交" });
             return;
           }
         }
-        if (!uploadAudio) {
+        if (!uploadMedia) {
           setSubmitting(false);
           setStageText("");
-          failWith({ audio: "请上传录音文件" });
+          failWith({ audio: `请上传${mediaNoun}文件` });
           return;
         }
 
         setStageText("正在准备上传…");
         const sign = await api.post<SignResponse>("/uploads/sign", {
           audio: {
-            fileName: uploadAudio.name,
-            mimeType: uploadAudio.type,
-            sizeBytes: uploadAudio.size,
+            fileName: uploadMedia.name,
+            mimeType: uploadMedia.type,
+            sizeBytes: uploadMedia.size,
           },
           ...(visualFile && visualMode
             ? {
@@ -313,10 +345,10 @@ export function SubmissionForm({
         });
 
         setStageText("正在上传文件…");
-        setAudioProgress(0);
+        setMediaProgress(0);
         if (visualFile) setVisualProgress(0);
         const uploads: Promise<void>[] = [
-          uploadToSignedUrl(sign.audio.uploadUrl, sign.audio.path, uploadAudio, setAudioProgress),
+          uploadToSignedUrl(sign.audio.uploadUrl, sign.audio.path, uploadMedia, setMediaProgress),
         ];
         if (visualFile && sign.visual) {
           uploads.push(
@@ -327,9 +359,9 @@ export function SubmissionForm({
 
         audioPath = sign.audio.path;
         if (visualFile) visualPath = sign.visual?.path;
-        if (audioFile) {
-          const measured = await readAudioDuration(audioFile);
-          duration = measured ?? audioDuration;
+        if (mediaFile) {
+          const measured = await readMediaDuration(mediaFile, mediaType);
+          duration = measured ?? mediaDuration;
         }
         setStageText("正在创建投稿…");
       } else {
@@ -340,7 +372,7 @@ export function SubmissionForm({
         title: title.trim(),
         summary: summary.trim(),
         contentType,
-        languageId: languageId || null,
+        ...resolveLanguage(languageName, languages),
         regionId,
         subtitleSegments: rows.length ? rows : null,
         translationZh: translation.trim() || null,
@@ -350,6 +382,7 @@ export function SubmissionForm({
           name: creditMode === "nickname" ? creditName.trim() : null,
         },
         recordingAuthorized: true,
+        mediaType,
       };
       if (audioPath) body.audio = { path: audioPath, durationSeconds: duration };
       if (visualPath && visualMode) body.visual = { type: visualMode, path: visualPath };
@@ -365,13 +398,13 @@ export function SubmissionForm({
       } else if (initial) {
         await api.patch<{ id: string }>(`/submissions/${initial.id}`, body);
         toast("修改已重新提交，等待审核", "success");
-        router.push(`/my-submissions/${initial.id}`);
+        router.push(`/my-submissions/detail?id=${encodeURIComponent(initial.id)}`);
       }
       router.refresh();
     } catch (error) {
       setSubmitting(false);
       setStageText("");
-      setAudioProgress(undefined);
+      setMediaProgress(undefined);
       setVisualProgress(undefined);
       if (error instanceof ApiError) {
         const mapped = mapServerFields(error.fields);
@@ -464,27 +497,29 @@ export function SubmissionForm({
             </div>
 
             <div className="form-grid-2">
-              <label className={`field ${errors.languageId ? "has-error" : ""}`} htmlFor="language">
+              <label className={`field ${errors.languageName ? "has-error" : ""}`} htmlFor="language">
                 <span className="field-label">方言 / 语言 <em>必填</em></span>
-                <span className="select-wrap select-wrap-block">
-                  <select
-                    id="language"
-                    className="select"
-                    value={languageId}
-                    onChange={(event) => {
-                      setLanguageId(event.target.value);
-                      clearError("languageId");
-                    }}
-                  >
-                    <option value="">暂不确定</option>
-                    {languages.map((language) => (
-                      <option key={language.id} value={language.id}>{language.name}</option>
-                    ))}
-                  </select>
-                  <Icon name="chevron-down" size={14} className="select-chevron" />
-                </span>
-                <span className="field-hint">不确定时可选择「暂不确定」</span>
-                {errors.languageId ? <span className="field-error">{errors.languageId}</span> : null}
+                <input
+                  id="language"
+                  className="input"
+                  value={languageName}
+                  onChange={(event) => {
+                    setLanguageName(event.target.value);
+                    clearError("languageName");
+                  }}
+                  list="language-suggestions"
+                  maxLength={20}
+                  placeholder="例如：闽南语、温州话"
+                  autoComplete="off"
+                  aria-invalid={Boolean(errors.languageName)}
+                />
+                <datalist id="language-suggestions">
+                  {languages.map((language) => (
+                    <option key={language.id} value={language.name} />
+                  ))}
+                </datalist>
+                <span className="field-hint">可直接输入方言名；不确定时可填「暂不确定」</span>
+                {errors.languageName ? <span className="field-error">{errors.languageName}</span> : null}
               </label>
 
               <label className={`field ${errors.regionId ? "has-error" : ""}`} htmlFor="region">
@@ -523,7 +558,7 @@ export function SubmissionForm({
                   clearError("summary");
                 }}
                 maxLength={2000}
-                placeholder="这段录音说了什么？发生在什么场景？例如：阿婆在灶前教孙女包粽子，讲到小时候看龙舟的事。"
+                placeholder="这段内容说了什么？发生在什么场景？例如：阿婆在灶前教孙女包粽子，讲到小时候看龙舟的事。"
                 aria-invalid={Boolean(errors.summary)}
               />
               <span className="field-foot">
@@ -537,32 +572,55 @@ export function SubmissionForm({
             <header className="form-section-head">
               <span className="form-step">02</span>
               <div>
-                <h2>声音与授权</h2>
-                <p>真实录音是收藏品的核心。请确认你有权公开这段声音。</p>
+                <h2>内容与授权</h2>
+                <p>上传一段录音，或一段带声音的口述视频，作为收藏品的核心内容。请确认你有权公开这段内容。</p>
               </div>
             </header>
 
+            <div className="visual-mode-tabs" role="radiogroup" aria-label="内容形式">
+              <button
+                type="button"
+                className={mediaType === "audio" ? "is-selected" : ""}
+                onClick={() => chooseMediaType("audio")}
+              >
+                <Icon name="mic" size={15} />
+                录音
+              </button>
+              <button
+                type="button"
+                className={mediaType === "video" ? "is-selected" : ""}
+                onClick={() => chooseMediaType("video")}
+              >
+                <Icon name="film" size={15} />
+                视频
+              </button>
+            </div>
+
             <UploadField
-              label="录音文件"
-              hint={FILE_RULES.audio.hint}
-              accept=".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/wav,audio/x-m4a"
+              label={mediaType === "video" ? "视频文件" : "录音文件"}
+              hint={mediaUploadRules.hint}
+              accept={
+                mediaType === "video"
+                  ? ".mp4,.webm,video/mp4,video/webm"
+                  : ".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/wav,audio/x-m4a"
+              }
               required
-              file={audioFile}
-              progress={audioProgress}
+              file={mediaFile}
+              progress={mediaProgress}
               error={errors.audio}
               disabled={submitting}
-              existingUrl={initial?.audio.url}
-              existingType="audio"
-              onSelect={handleAudioSelect}
+              existingUrl={keepExistingMedia ? initial?.audio.url : null}
+              existingType={mediaType === "video" ? "video" : "audio"}
+              onSelect={handleMediaSelect}
               onRemove={() => {
-                setAudioFile(null);
-                setAudioProgress(undefined);
+                setMediaFile(null);
+                setMediaProgress(undefined);
               }}
             />
-            {audioDuration != null ? (
+            {mediaDuration != null ? (
               <p className="audio-duration-note">
                 <Icon name="clock" size={14} />
-                录音时长约 {formatDuration(audioDuration)}
+                {mediaNoun}时长约 {formatDuration(mediaDuration)}
               </p>
             ) : null}
 
@@ -594,7 +652,7 @@ export function SubmissionForm({
               <span className="form-step">03</span>
               <div>
                 <h2>主视觉素材 <span className="section-optional">选填</span></h2>
-                <p>围绕录音故事制作的一张图片或一段短视频，用于卡片和详情页。没有也可以正常提交。</p>
+                <p>围绕这段内容制作的一张图片或一段短视频，用于卡片和详情页。没有也可以正常提交。</p>
               </div>
             </header>
 
@@ -686,7 +744,7 @@ export function SubmissionForm({
 
             <div className={`field ${errors.subtitles ? "has-error" : ""}`}>
               <span className="field-label">逐句字幕 <span className="tag-optional">选填</span></span>
-              <SubtitleEditor segments={subtitles} onChange={setSubtitles} audioUrl={audioPreviewUrl} />
+              <SubtitleEditor segments={subtitles} onChange={setSubtitles} audioUrl={mediaPreviewUrl} />
               {errors.subtitles ? <span className="field-error">{errors.subtitles}</span> : null}
             </div>
 
@@ -699,7 +757,7 @@ export function SubmissionForm({
                 value={translation}
                 onChange={(event) => setTranslation(event.target.value)}
                 maxLength={5000}
-                placeholder="用普通话说明录音里的意思，不确定时可以留空。"
+                placeholder="用普通话说明这段内容的意思，不确定时可以留空。"
               />
             </label>
 
@@ -821,7 +879,7 @@ export function SubmissionForm({
       <div className="submit-bar">
         <div className="submit-bar-inner">
           <p className="submit-note">
-            {stageText || (recordingAuthorized ? "提交后进入待审核，审核通过前不会公开展示。" : "请先勾选录音授权声明。")}
+            {stageText || (recordingAuthorized ? "提交后进入待审核，审核通过前不会公开展示。" : "请先勾选内容授权声明。")}
           </p>
           <button
             type="submit"

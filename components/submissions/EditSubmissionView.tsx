@@ -89,7 +89,7 @@ function EditSubmissionInner({ id }: { id: string }) {
           title="这条投稿当前不需要修改"
           description="只有被审核员退回补充的投稿才可以修改。你可以在投稿详情里查看它的状态。"
           action={
-            <Link href={`/my-submissions/${data.id}`} className="btn btn-primary btn-sm">
+            <Link href={`/my-submissions/detail?id=${encodeURIComponent(data.id)}`} className="btn btn-primary btn-sm">
               查看投稿详情
             </Link>
           }
@@ -104,7 +104,7 @@ function EditSubmissionInner({ id }: { id: string }) {
     <div className="submit-view">
       <div className="container">
         <div className="detail-topbar">
-          <Link href={`/my-submissions/${data.id}`} className="back-link">
+          <Link href={`/my-submissions/detail?id=${encodeURIComponent(data.id)}`} className="back-link">
             <Icon name="arrow-left" size={16} />
             返回投稿详情
           </Link>
@@ -113,7 +113,7 @@ function EditSubmissionInner({ id }: { id: string }) {
 
         <header className="page-head submit-head">
           <div className="page-head-main">
-            <p className="eyebrow">EDIT · 退回修改</p>
+            <p className="eyebrow">退回修改</p>
             <h1 className="page-title">补充这段乡音</h1>
             <p className="page-lead">
               根据审核建议修改内容，保存后会重新提交并回到审核队列。
