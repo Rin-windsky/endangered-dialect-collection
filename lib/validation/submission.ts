@@ -25,7 +25,13 @@ const summarySchema = z
   .max(2000, '内容说明最多 2000 字');
 
 const contentTypeSchema = z.enum(CONTENT_TYPES, { error: '不支持的内容类型' });
+const mediaTypeSchema = z.enum(['audio', 'video'], { error: '内容形式必须是 audio 或 video' });
 const languageIdSchema = z.uuid('方言 ID 格式无效').nullable();
+const languageNameSchema = z
+  .string({ error: '方言名称格式无效' })
+  .trim()
+  .min(1, '方言名称不能为空')
+  .max(20, '方言名称最多 20 个字');
 const regionIdSchema = z.uuid('地区 ID 格式无效');
 
 const optionalNullableTextSchema = (maxLen: number, label: string) =>
@@ -113,14 +119,16 @@ const visualInputSchema = z.object({
 });
 
 const recordingAuthorizedSchema = z.literal(true, {
-  error: '请勾选录音授权声明',
+  error: '请勾选内容授权声明',
 });
 
 export const createSubmissionSchema = z.object({
   title: titleSchema,
   summary: summarySchema,
   contentType: contentTypeSchema,
+  mediaType: mediaTypeSchema.optional(),
   languageId: languageIdSchema.optional(),
+  languageName: languageNameSchema.nullable().optional(),
   regionId: regionIdSchema,
   translationZh: optionalNullableTextSchema(5000, '普通话释义'),
   cultureContext: optionalNullableTextSchema(5000, '文化背景'),
@@ -135,7 +143,9 @@ export const patchSubmissionSchema = z.object({
   title: titleSchema.optional(),
   summary: summarySchema.optional(),
   contentType: contentTypeSchema.optional(),
+  mediaType: mediaTypeSchema.optional(),
   languageId: languageIdSchema.optional(),
+  languageName: languageNameSchema.nullable().optional(),
   regionId: regionIdSchema.optional(),
   translationZh: optionalNullableTextSchema(5000, '普通话释义'),
   cultureContext: optionalNullableTextSchema(5000, '文化背景'),

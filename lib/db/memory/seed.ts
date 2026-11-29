@@ -44,7 +44,7 @@ const PROVINCIAL_REGION_NAMES: readonly string[] = [
   '澳门特别行政区',
 ];
 
-const INITIAL_LANGUAGE_NAMES: readonly string[] = ['闽南语', '粤语', '吴语'];
+const INITIAL_LANGUAGE_NAMES: readonly string[] = ['闽南语', '粤语', '吴语', '北京官话', '客家话'];
 
 /**
  * 向内存数据库注入预置省级地区、预置语言以及环境配置的审核员账号。
@@ -76,16 +76,35 @@ export async function seedMemoryDatabase(db: MemoryDatabase): Promise<void> {
   }
 
   const config = getConfig();
-  if (config.seedReviewerUsername && config.seedReviewerPassword) {
-    const normalizedUsername = config.seedReviewerUsername.toLowerCase();
-    const passwordHash = await hashPassword(config.seedReviewerPassword);
-    await db.profiles.insert({
-      username: normalizedUsername,
-      passwordHash,
-      displayName: config.seedReviewerUsername,
-      role: 'reviewer',
-    });
-  } else {
+  if (!config.seedReviewerUsername || !config.seedReviewerPassword) {
     console.warn('[seed] 未同时配置 SEED_REVIEWER_USERNAME 与 SEED_REVIEWER_PASSWORD，跳过预置审核员账号创建');
+    return;
   }
+  await ensureSeedReviewer(db);
+}
+
+/**
+ * 确保环境配置的审核员账号存在（按需创建，已存在则跳过）。
+ * 输入：MemoryDatabase 实例。
+ * 输出：Promise<void>。
+ * 业务规则：从磁盘快照恢复时旧数据可能尚不含该账号，启动阶段补建，保证审核后台可登录。
+ */
+export async function ensureSeedReviewer(db: MemoryDatabase): Promise<void> {
+  const config = getConfig();
+  if (!config.seedReviewerUsername || !config.seedReviewerPassword) {
+    return;
+  }
+
+  const existing = await db.profiles.findByUsername(config.seedReviewerUsername);
+  if (existing) {
+    return;
+  }
+
+  const passwordHash = await hashPassword(config.seedReviewerPassword);
+  await db.profiles.insert({
+    username: config.seedReviewerUsername.toLowerCase(),
+    passwordHash,
+    displayName: '管理员',
+    role: 'reviewer',
+  });
 }

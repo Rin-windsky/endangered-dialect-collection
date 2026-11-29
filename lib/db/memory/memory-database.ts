@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type {
+  AdminItemsQuery,
   CollectionItemRepository,
   CollectionItemRow,
   Database,
@@ -23,6 +24,7 @@ import type {
   UpdateCollectionItemPatch,
 } from '@/lib/db/types';
 import type { ItemStatus } from '@/lib/types';
+import { SNAPSHOT_VERSION, type DatabaseSnapshot } from '@/lib/db/snapshot';
 import { assertItemConstraints } from './constraints';
 
 function compareSortOrderAsc<T extends { sortOrder: number }>(a: T, b: T): number {
@@ -35,6 +37,10 @@ function compareCreatedAtDesc(a: CollectionItemRow, b: CollectionItemRow): numbe
 
 function compareCreatedAtAsc(a: CollectionItemRow, b: CollectionItemRow): number {
   return a.createdAt.localeCompare(b.createdAt);
+}
+
+function compareUpdatedAtDesc(a: CollectionItemRow, b: CollectionItemRow): number {
+  return b.updatedAt.localeCompare(a.updatedAt);
 }
 
 function comparePublishedAtDesc(a: CollectionItemRow, b: CollectionItemRow): number {
@@ -67,9 +73,11 @@ function paginateRows<T>(rows: T[], page: number, limit: number): PageResult<T> 
 
 class MemoryProfileRepository implements ProfileRepository {
   private readonly store: Map<string, ProfileRow>;
+  private readonly onMutation: () => void;
 
-  constructor(store: Map<string, ProfileRow>) {
+  constructor(store: Map<string, ProfileRow>, onMutation: () => void) {
     this.store = store;
+    this.onMutation = onMutation;
   }
 
   /**
@@ -103,6 +111,55 @@ class MemoryProfileRepository implements ProfileRepository {
   }
 
   /**
+   * 列出全部账号（按创建时间正序）。
+   * 输入：无。
+   * 输出：ProfileRow 数组副本。
+   * 业务规则：仅供管理端使用，调用方负责剔除敏感字段。
+   */
+  async listAll(): Promise<ProfileRow[]> {
+    const rows: ProfileRow[] = [];
+    for (const row of this.store.values()) {
+      rows.push(structuredClone(row));
+    }
+    rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return rows;
+  }
+
+  /**
+   * 更新账号角色。
+   * 输入：账号 ID 与目标角色。
+   * 输出：更新后的 ProfileRow 副本。
+   * 业务规则：账号不存在时抛出 Error；角色合法性由上层校验。
+   */
+  async updateRole(id: string, role: ProfileRow['role']): Promise<ProfileRow> {
+    const existing = this.store.get(id);
+    if (!existing) {
+      throw new Error(`更新失败: profiles 中不存在 id=${id}`);
+    }
+    const updated: ProfileRow = { ...existing, role };
+    this.store.set(id, structuredClone(updated));
+    this.onMutation();
+    return structuredClone(updated);
+  }
+
+  /**
+   * 重设账号密码哈希。
+   * 输入：账号 ID 与新的 bcrypt 哈希。
+   * 输出：更新后的 ProfileRow 副本。
+   * 业务规则：仅替换密码哈希，不影响角色与其他资料。
+   */
+  async updatePasswordHash(id: string, passwordHash: string): Promise<ProfileRow> {
+    const existing = this.store.get(id);
+    if (!existing) {
+      throw new Error(`更新失败: profiles 中不存在 id=${id}`);
+    }
+    const updated: ProfileRow = { ...existing, passwordHash };
+    this.store.set(id, structuredClone(updated));
+    this.onMutation();
+    return structuredClone(updated);
+  }
+
+  /**
    * 新增用户账号记录。
    * 输入：不含 id 和 createdAt 的 NewProfileRow。
    * 输出：落库后的 ProfileRow 副本。
@@ -125,15 +182,18 @@ class MemoryProfileRepository implements ProfileRepository {
       createdAt: new Date().toISOString(),
     };
     this.store.set(created.id, structuredClone(created));
+    this.onMutation();
     return structuredClone(created);
   }
 }
 
 class MemoryLanguageRepository implements LanguageRepository {
   private readonly store: Map<string, LanguageRow>;
+  private readonly onMutation: () => void;
 
-  constructor(store: Map<string, LanguageRow>) {
+  constructor(store: Map<string, LanguageRow>, onMutation: () => void) {
     this.store = store;
+    this.onMutation = onMutation;
   }
 
   /**
@@ -170,14 +230,65 @@ class MemoryLanguageRepository implements LanguageRepository {
    */
   seedRow(row: LanguageRow): void {
     this.store.set(row.id, structuredClone(row));
+    this.onMutation();
+  }
+
+  /**
+   * 新增方言/语言字典项。
+   * 输入：不含 ID 的名称与排序值。
+   * 输出：落库后的 LanguageRow 副本。
+   * 业务规则：名称唯一性由服务层校验。
+   */
+  async insert(row: Omit<LanguageRow, 'id'>): Promise<LanguageRow> {
+    const created: LanguageRow = {
+      id: randomUUID(),
+      name: row.name,
+      sortOrder: row.sortOrder,
+    };
+    this.store.set(created.id, structuredClone(created));
+    this.onMutation();
+    return structuredClone(created);
+  }
+
+  /**
+   * 更新方言/语言字典项。
+   * 输入：语言 ID 与名称/排序补丁。
+   * 输出：更新后的 LanguageRow 副本。
+   * 业务规则：语言不存在时抛出 Error。
+   */
+  async update(id: string, patch: Partial<Omit<LanguageRow, 'id'>>): Promise<LanguageRow> {
+    const existing = this.store.get(id);
+    if (!existing) {
+      throw new Error(`更新失败: languages 中不存在 id=${id}`);
+    }
+    const updated: LanguageRow = {
+      ...existing,
+      ...structuredClone(patch),
+    };
+    this.store.set(id, structuredClone(updated));
+    this.onMutation();
+    return structuredClone(updated);
+  }
+
+  /**
+   * 删除方言/语言字典项。
+   * 输入：语言 ID。
+   * 输出：无。
+   * 业务规则：是否仍被收藏品引用由服务层校验。
+   */
+  async delete(id: string): Promise<void> {
+    this.store.delete(id);
+    this.onMutation();
   }
 }
 
 class MemoryRegionRepository implements RegionRepository {
   private readonly store: Map<string, RegionRow>;
+  private readonly onMutation: () => void;
 
-  constructor(store: Map<string, RegionRow>) {
+  constructor(store: Map<string, RegionRow>, onMutation: () => void) {
     this.store = store;
+    this.onMutation = onMutation;
   }
 
   /**
@@ -214,6 +325,7 @@ class MemoryRegionRepository implements RegionRepository {
    */
   seedRow(row: RegionRow): void {
     this.store.set(row.id, structuredClone(row));
+    this.onMutation();
   }
 }
 
@@ -221,15 +333,18 @@ class MemoryCollectionItemRepository implements CollectionItemRepository {
   private readonly store: Map<string, CollectionItemRow>;
   private readonly languagesStore: Map<string, LanguageRow>;
   private readonly regionsStore: Map<string, RegionRow>;
+  private readonly onMutation: () => void;
 
   constructor(
     store: Map<string, CollectionItemRow>,
     languagesStore: Map<string, LanguageRow>,
-    regionsStore: Map<string, RegionRow>
+    regionsStore: Map<string, RegionRow>,
+    onMutation: () => void
   ) {
     this.store = store;
     this.languagesStore = languagesStore;
     this.regionsStore = regionsStore;
+    this.onMutation = onMutation;
   }
 
   private isPublicItem(row: CollectionItemRow): boolean {
@@ -253,7 +368,20 @@ class MemoryCollectionItemRepository implements CollectionItemRepository {
     };
     assertItemConstraints(created);
     this.store.set(created.id, structuredClone(created));
+    this.onMutation();
     return structuredClone(created);
+  }
+
+  /**
+   * 内部种子写入辅助方法，不暴露在通用接口中。
+   * 输入：含显式 id 与时间戳的完整 CollectionItemRow。
+   * 输出：无。
+   * 业务规则：与 insert 执行相同的 CHECK 约束校验；显式主键便于种子数据幂等导入。
+   */
+  seedRow(row: CollectionItemRow): void {
+    assertItemConstraints(row);
+    this.store.set(row.id, structuredClone(row));
+    this.onMutation();
   }
 
   /**
@@ -289,6 +417,7 @@ class MemoryCollectionItemRepository implements CollectionItemRepository {
     };
     assertItemConstraints(updated);
     this.store.set(id, structuredClone(updated));
+    this.onMutation();
     return structuredClone(updated);
   }
 
@@ -317,6 +446,62 @@ class MemoryCollectionItemRepository implements CollectionItemRepository {
 
     matched.sort(compareCreatedAtDesc);
     return paginateRows(matched, page, limit);
+  }
+
+  /**
+   * 管理端内容库条件检索与分页（不受公开性限制）。
+   * 输入：状态、类型、方言、地区、精选、关键字、排序、分页参数。
+   * 输出：分页后的 CollectionItemRow 列表与总数。
+   * 业务规则：关键字匹配标题、内容说明、方言名与地区名。
+   */
+  async listAdmin(query: AdminItemsQuery): Promise<PageResult<CollectionItemRow>> {
+    const keyword = query.q ? query.q.trim().toLowerCase() : '';
+    const matched: CollectionItemRow[] = [];
+
+    for (const row of this.store.values()) {
+      if (query.status !== 'all' && row.status !== query.status) {
+        continue;
+      }
+      if (query.type && row.contentType !== query.type) {
+        continue;
+      }
+      if (query.languageId && row.languageId !== query.languageId) {
+        continue;
+      }
+      if (query.regionId && row.regionId !== query.regionId) {
+        continue;
+      }
+      if (query.featured !== undefined && row.featured !== query.featured) {
+        continue;
+      }
+
+      if (keyword !== '') {
+        const language = row.languageId ? this.languagesStore.get(row.languageId) : undefined;
+        const region = this.regionsStore.get(row.regionId);
+        const haystack = [
+          row.title,
+          row.summary,
+          language ? language.name : '',
+          region ? region.name : '',
+        ]
+          .join('\n')
+          .toLowerCase();
+        if (!haystack.includes(keyword)) {
+          continue;
+        }
+      }
+
+      matched.push(row);
+    }
+
+    if (query.sort === 'updated') {
+      matched.sort(compareUpdatedAtDesc);
+    } else if (query.sort === 'created') {
+      matched.sort(compareCreatedAtDesc);
+    } else {
+      matched.sort(compareCreatedAtAsc);
+    }
+    return paginateRows(matched, query.page, query.limit);
   }
 
   /**
@@ -509,13 +694,82 @@ class MemoryCollectionItemRepository implements CollectionItemRepository {
     }
     return counts;
   }
+
+  /**
+   * 按地区 × 语言/方言交叉聚合公开收藏品数量。
+   * 输入：无。
+   * 输出：regionId → (languageId 或空串表示暂不确定) → 数量。
+   * 业务规则：与 countPublicByRegion 同口径（published + public）。
+   */
+  async countPublicByRegionLanguage(): Promise<Map<string, Map<string, number>>> {
+    const counts = new Map<string, Map<string, number>>();
+    for (const row of this.store.values()) {
+      if (!this.isPublicItem(row)) {
+        continue;
+      }
+      const byLang = counts.get(row.regionId) ?? new Map<string, number>();
+      const key = row.languageId ?? '';
+      byLang.set(key, (byLang.get(key) ?? 0) + 1);
+      counts.set(row.regionId, byLang);
+    }
+    return counts;
+  }
+
+  /**
+   * 按状态统计全部收藏品（管理端口径，不受公开性限制）。
+   * 输入：无。
+   * 输出：以状态为键的计数字典。
+   */
+  async countAllByStatus(): Promise<Record<ItemStatus, number>> {
+    const counts: Record<ItemStatus, number> = {
+      pending: 0,
+      needs_changes: 0,
+      published: 0,
+      withdrawn: 0,
+    };
+    for (const row of this.store.values()) {
+      counts[row.status] += 1;
+    }
+    return counts;
+  }
+
+  /**
+   * 按投稿者统计全部投稿数量（管理端用户列表用）。
+   * 输入：无。
+   * 输出：Map<submitterId, count>。
+   */
+  async countBySubmitter(): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    for (const row of this.store.values()) {
+      counts.set(row.submitterId, (counts.get(row.submitterId) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  /**
+   * 按方言统计全部收藏品数量（管理端字典用）。
+   * 输入：无。
+   * 输出：Map<languageId, count>；languageId 为空的条目不计入。
+   */
+  async countAllByLanguage(): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    for (const row of this.store.values()) {
+      if (row.languageId === null) {
+        continue;
+      }
+      counts.set(row.languageId, (counts.get(row.languageId) ?? 0) + 1);
+    }
+    return counts;
+  }
 }
 
 class MemoryReviewLogRepository implements ReviewLogRepository {
   private readonly store: Map<string, ReviewLogRow>;
+  private readonly onMutation: () => void;
 
-  constructor(store: Map<string, ReviewLogRow>) {
+  constructor(store: Map<string, ReviewLogRow>, onMutation: () => void) {
     this.store = store;
+    this.onMutation = onMutation;
   }
 
   /**
@@ -535,6 +789,7 @@ class MemoryReviewLogRepository implements ReviewLogRepository {
       createdAt: new Date().toISOString(),
     };
     this.store.set(created.id, structuredClone(created));
+    this.onMutation();
     return structuredClone(created);
   }
 
@@ -593,16 +848,86 @@ export class MemoryDatabase implements Database {
   public readonly items: MemoryCollectionItemRepository;
   public readonly reviewLogs: MemoryReviewLogRepository;
 
+  private onChange: ((snapshot: DatabaseSnapshot) => void) | null = null;
+  private mutationDepth = 0;
+
   constructor() {
-    this.profiles = new MemoryProfileRepository(this.profilesStore);
-    this.languages = new MemoryLanguageRepository(this.languagesStore);
-    this.regions = new MemoryRegionRepository(this.regionsStore);
+    const notify = () => this.emitMutation();
+    this.profiles = new MemoryProfileRepository(this.profilesStore, notify);
+    this.languages = new MemoryLanguageRepository(this.languagesStore, notify);
+    this.regions = new MemoryRegionRepository(this.regionsStore, notify);
     this.items = new MemoryCollectionItemRepository(
       this.itemsStore,
       this.languagesStore,
-      this.regionsStore
+      this.regionsStore,
+      notify
     );
-    this.reviewLogs = new MemoryReviewLogRepository(this.reviewLogsStore);
+    this.reviewLogs = new MemoryReviewLogRepository(this.reviewLogsStore, notify);
+  }
+
+  /**
+   * 注册数据变更回调（用于落盘持久化）。
+   * 输入：接收完整快照的回调函数；传 null 可解绑。
+   * 输出：无。
+   * 业务规则：事务进行中不触发，待事务结束（提交或回滚）后统一通知一次。
+   */
+  setPersistence(onChange: ((snapshot: DatabaseSnapshot) => void) | null): void {
+    this.onChange = onChange;
+  }
+
+  /**
+   * 导出当前全部表数据为可序列化快照。
+   * 输入：无。
+   * 输出：DatabaseSnapshot（深拷贝）。
+   * 业务规则：用于写入磁盘；令牌类临时数据不在此列。
+   */
+  snapshot(): DatabaseSnapshot {
+    return {
+      version: SNAPSHOT_VERSION,
+      savedAt: new Date().toISOString(),
+      profiles: [...this.profilesStore.values()].map((row) => structuredClone(row)),
+      languages: [...this.languagesStore.values()].map((row) => structuredClone(row)),
+      regions: [...this.regionsStore.values()].map((row) => structuredClone(row)),
+      items: [...this.itemsStore.values()].map((row) => structuredClone(row)),
+      reviewLogs: [...this.reviewLogsStore.values()].map((row) => structuredClone(row)),
+    };
+  }
+
+  /**
+   * 用磁盘快照替换当前全部表数据。
+   * 输入：结构合法的 DatabaseSnapshot。
+   * 输出：无。
+   * 业务规则：仅在启动初始化阶段调用；调用前应关闭持久化回调，避免恢复过程触发写盘。
+   */
+  restore(snapshot: DatabaseSnapshot): void {
+    this.profilesStore.clear();
+    this.languagesStore.clear();
+    this.regionsStore.clear();
+    this.itemsStore.clear();
+    this.reviewLogsStore.clear();
+
+    for (const row of snapshot.profiles) {
+      this.profilesStore.set(row.id, structuredClone(row));
+    }
+    for (const row of snapshot.languages) {
+      this.languagesStore.set(row.id, structuredClone(row));
+    }
+    for (const row of snapshot.regions) {
+      this.regionsStore.set(row.id, structuredClone(row));
+    }
+    for (const row of snapshot.items) {
+      this.itemsStore.set(row.id, structuredClone(row));
+    }
+    for (const row of snapshot.reviewLogs) {
+      this.reviewLogsStore.set(row.id, structuredClone(row));
+    }
+  }
+
+  private emitMutation(): void {
+    if (this.mutationDepth > 0 || !this.onChange) {
+      return;
+    }
+    this.onChange(this.snapshot());
   }
 
   /**
@@ -615,6 +940,7 @@ export class MemoryDatabase implements Database {
     const itemsBackup = structuredClone(this.itemsStore);
     const reviewLogsBackup = structuredClone(this.reviewLogsStore);
 
+    this.mutationDepth += 1;
     try {
       return await fn(this);
     } catch (err) {
@@ -628,6 +954,16 @@ export class MemoryDatabase implements Database {
         this.reviewLogsStore.set(key, val);
       }
       throw err;
+    } finally {
+      this.mutationDepth -= 1;
+      if (this.mutationDepth === 0) {
+        // 落盘失败不应掩盖业务异常，仅记录日志；下次成功写入会覆盖旧快照
+        try {
+          this.emitMutation();
+        } catch (persistErr) {
+          console.error('[persist] 事务结束后写入数据库快照失败：', persistErr);
+        }
+      }
     }
   }
 }

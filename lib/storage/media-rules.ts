@@ -73,6 +73,17 @@ export function normalizeMimeType(mimeType: string): string {
 }
 
 /**
+ * 按扩展名判定内容主媒体类别：视频扩展名归 video，其余归 audio。
+ * 输入：文件名或存储路径。
+ * 输出：'audio' | 'video'。
+ * 业务规则：内容媒体与主视觉共用白名单口径，服务端不信任客户端声明的媒体类型。
+ */
+export function contentCategoryFromPath(fileNameOrPath: string): 'audio' | 'video' {
+  const ext = extractExtension(fileNameOrPath);
+  return ext && MEDIA_RULES.video.extensions.includes(ext) ? 'video' : 'audio';
+}
+
+/**
  * 按媒体类别校验文件扩展名、MIME 类型和字节大小。
  * 输入：媒体类别 category、文件信息（名称或路径、MIME、大小）、可选错误字段名 fieldName。
  * 输出：校验通过后的 { ext, maxBytes, normalizedMimeType }。

@@ -10,6 +10,7 @@ import type {
   ReviewLogRow,
 } from '@/lib/db/types';
 import type {
+  AdminCollectionListItem,
   ItemCard,
   ItemDetail,
   LanguageRef,
@@ -175,6 +176,7 @@ export function toPublicItemCard(
     language: resolveLanguageRef(item.languageId, languageMap),
     region: resolveRegionRef(item.regionId, regionMap),
     audioUrl: item.publicAudioUrl,
+    mediaType: item.mediaType ?? 'audio',
     visualType: item.visualType,
     visualUrl: item.visualType ? item.publicVisualUrl : null,
     durationSeconds: item.audioDurationSeconds,
@@ -205,6 +207,7 @@ export function toPublicItemDetail(
     language: card.language,
     region: resolveRegionDetail(item.regionId, regionMap),
     audioUrl: card.audioUrl,
+    mediaType: card.mediaType,
     visualType: card.visualType,
     visualUrl: card.visualUrl,
     durationSeconds: card.durationSeconds,
@@ -276,6 +279,8 @@ export function toSubmissionDetail(
     cultureContext: item.cultureContext,
     submitterCredit: toSubmitterCredit(item),
     recordingAuthorized: item.recordingAuthorized,
+    featured: item.featured,
+    mediaType: item.mediaType ?? 'audio',
     audio: {
       url: signedAudioUrl,
       durationSeconds: item.audioDurationSeconds,
@@ -319,6 +324,38 @@ export function toReviewSubmissionListItem(
     },
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
+    lastReview: toLastReviewSummary(lastLog),
+  };
+}
+
+/**
+ * 投影管理端内容库列表项 DTO。
+ * 输入：CollectionItemRow、语言 Map、地区 Map、投稿者 ProfileRow、最新审核日志。
+ * 输出：AdminCollectionListItem。
+ * 业务规则：仅限审核员/管理端接口使用，附带精选状态与投稿者账号。
+ */
+export function toAdminCollectionListItem(
+  item: CollectionItemRow,
+  languageMap: Map<string, LanguageRow>,
+  regionMap: Map<string, RegionRow>,
+  submitter: ProfileRow,
+  lastLog: ReviewLogRow | undefined
+): AdminCollectionListItem {
+  return {
+    id: item.id,
+    title: item.title,
+    status: item.status,
+    contentType: item.contentType,
+    language: resolveLanguageRef(item.languageId, languageMap),
+    region: resolveRegionRef(item.regionId, regionMap),
+    submitter: {
+      username: submitter.username,
+      displayName: submitter.displayName,
+    },
+    featured: item.featured,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    publishedAt: item.publishedAt,
     lastReview: toLastReviewSummary(lastLog),
   };
 }

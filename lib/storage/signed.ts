@@ -11,7 +11,7 @@ import {
 import { validationError } from '@/lib/http/errors';
 import type { VisualType } from '@/lib/types';
 import { getStorage } from './client';
-import { assertFileAllowed, type MediaCategory } from './media-rules';
+import { assertFileAllowed, contentCategoryFromPath, type MediaCategory } from './media-rules';
 
 export type SignUploadFileInput = {
   fileName: string;
@@ -36,7 +36,7 @@ export type SignUploadsOutput = {
 };
 
 /**
- * 为投稿者签发私有区音频及可选主视觉素材的上传地址。
+ * 为投稿者签发私有区内容媒体（录音或视频）及可选主视觉素材的上传地址。
  * 输入：当前投稿者 userId 与上传文件元数据 input。
  * 输出：音频上传描述；若传入 visual 则同时包含 visual 上传描述，未传时不返回 visual 键。
  * 业务规则：
@@ -49,8 +49,8 @@ export async function signUploads(
 ): Promise<SignUploadsOutput> {
   const storage = getStorage();
 
-  const audioCheck = assertFileAllowed(
-    'audio',
+  const contentCheck = assertFileAllowed(
+    contentCategoryFromPath(input.audio.fileName),
     {
       fileNameOrPath: input.audio.fileName,
       mimeType: input.audio.mimeType,
@@ -59,10 +59,10 @@ export async function signUploads(
     'audio'
   );
 
-  const audioPath = `${userId}/audio/${randomUUID()}.${audioCheck.ext}`;
+  const audioPath = `${userId}/audio/${randomUUID()}.${contentCheck.ext}`;
   const audioSigned = await storage.createSignedUploadUrl(PRIVATE_BUCKET, audioPath, {
-    mimeType: audioCheck.normalizedMimeType,
-    maxBytes: audioCheck.maxBytes,
+    mimeType: contentCheck.normalizedMimeType,
+    maxBytes: contentCheck.maxBytes,
     expiresInSeconds: UPLOAD_SIGN_EXPIRES_SECONDS,
   });
 

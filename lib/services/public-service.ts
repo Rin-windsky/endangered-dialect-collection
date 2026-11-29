@@ -8,6 +8,9 @@ import type {
   ItemCard,
   ItemDetail,
   LanguageOption,
+  MapLanguageStat,
+  MapOverview,
+  MapRegionOverview,
   MapRegionStat,
   PaginatedResult,
   RegionOption,
@@ -232,4 +235,51 @@ export async function getMapRegionStats(): Promise<MapRegionStat[]> {
     }
   }
   return stats;
+}
+
+/**
+ * 地图首屏总览：省级统计 + 省内方言谱 + 全局合计。
+ * 输入：无。
+ * 输出：MapOverview。
+ * 业务规则：与 getMapRegionStats 同口径（published + public、count > 0），
+ * languageId 为空归入「暂不确定」，不返回任何坐标。
+ */
+export async function getMapOverview(): Promise<MapOverview> {
+  const db = await getDb();
+  const [regions, languages, counts, crossCounts] = await Promise.all([
+    db.regions.listAll(),
+    db.languages.listAll(),
+    db.items.countPublicByRegion(),
+    db.items.countPublicByRegionLanguage(),
+  ]);
+  const languageNames = new Map(languages.map((language) => [language.id, language.name]));
+
+  const overviewRegions: MapRegionOverview[] = [];
+  let items = 0;
+  const languageTotals = new Set<string>();
+  for (const region of regions) {
+    const count = counts.get(region.id) ?? 0;
+    if (count === 0) continue;
+    items += count;
+    const byLang = crossCounts.get(region.id) ?? new Map<string, number>();
+    const languageStats: MapLanguageStat[] = [...byLang.entries()]
+      .map(([key, langCount]) => {
+        if (key === '') return { languageId: null, name: '暂不确定', count: langCount };
+        languageTotals.add(key);
+        return { languageId: key, name: languageNames.get(key) ?? '暂不确定', count: langCount };
+      })
+      .sort((a, b) => b.count - a.count);
+    overviewRegions.push({
+      regionId: region.id,
+      name: region.name,
+      mapKey: region.mapKey,
+      count,
+      languages: languageStats,
+    });
+  }
+  overviewRegions.sort((a, b) => b.count - a.count);
+  return {
+    regions: overviewRegions,
+    totals: { regions: overviewRegions.length, items, languages: languageTotals.size },
+  };
 }

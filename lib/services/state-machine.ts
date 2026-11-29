@@ -6,7 +6,7 @@ import { requireStatus } from '@/lib/auth/guards';
 import type { CollectionItemRow } from '@/lib/db/types';
 import type { ItemStatus } from '@/lib/types';
 
-export type StateAction = 'publish' | 'return' | 'resubmit' | 'withdraw';
+export type StateAction = 'publish' | 'return' | 'resubmit' | 'withdraw' | 'unpublish';
 
 type TransitionRule = {
   from: readonly ItemStatus[];
@@ -32,6 +32,11 @@ const TRANSITIONS: Record<StateAction, TransitionRule> = {
   // 投稿者主动撤回：允许 pending / needs_changes / published 流转为终态 withdrawn
   withdraw: {
     from: ['pending', 'needs_changes', 'published'],
+    to: 'withdrawn',
+  },
+  // 管理端下架：仅允许已发布（published）内容流转为终态 withdrawn
+  unpublish: {
+    from: ['published'],
     to: 'withdrawn',
   },
 };

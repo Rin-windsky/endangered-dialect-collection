@@ -154,7 +154,7 @@ export async function publishSubmission(
   const nextStatus = transition('publish', item);
 
   if (!item.recordingAuthorized) {
-    throw statusConflict('未勾选录音授权声明，不允许发布');
+    throw statusConflict('未勾选内容授权声明，不允许发布');
   }
 
   const copyResult = await copyItemMediaToPublic(item);

@@ -2,6 +2,7 @@
  * 文件职责：惰性读取并校验服务端环境变量，避免在构建期顶层加载触发配置缺失错误。
  */
 
+import path from 'node:path';
 import { z } from 'zod';
 
 export type AppConfig = {
@@ -9,6 +10,7 @@ export type AppConfig = {
   siteUrl: string;
   siteOrigin: string;
   isHttps: boolean;
+  dataDir: string;
   seedReviewerUsername?: string;
   seedReviewerPassword?: string;
 };
@@ -16,6 +18,7 @@ export type AppConfig = {
 const envSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET 长度至少 32 位'),
   SITE_URL: z.string().url('SITE_URL 必须是合法 URL'),
+  DATA_DIR: z.string().trim().min(1).optional(),
   SEED_REVIEWER_USERNAME: z.string().trim().min(3).max(20).optional(),
   SEED_REVIEWER_PASSWORD: z.string().min(8).max(72).optional(),
 });
@@ -36,6 +39,7 @@ export function getConfig(): AppConfig {
   const rawEnv = {
     JWT_SECRET: process.env.JWT_SECRET,
     SITE_URL: process.env.SITE_URL,
+    DATA_DIR: process.env.DATA_DIR || undefined,
     SEED_REVIEWER_USERNAME: process.env.SEED_REVIEWER_USERNAME || undefined,
     SEED_REVIEWER_PASSWORD: process.env.SEED_REVIEWER_PASSWORD || undefined,
   };
@@ -58,6 +62,9 @@ export function getConfig(): AppConfig {
     siteUrl: normalizedSiteUrl,
     siteOrigin: parsedUrl.origin,
     isHttps: parsedUrl.protocol === 'https:',
+    dataDir: parsed.data.DATA_DIR
+      ? path.resolve(parsed.data.DATA_DIR)
+      : path.join(process.cwd(), '.data'),
     seedReviewerUsername: parsed.data.SEED_REVIEWER_USERNAME,
     seedReviewerPassword: parsed.data.SEED_REVIEWER_PASSWORD,
   };

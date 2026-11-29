@@ -1,7 +1,10 @@
 /**
- * 文件职责：基于进程内存 Map 实现私有区（private-uploads）与公开区（public-media）隔离存储及签名令牌校验。
+ * 文件职责：基于进程内存 Map 实现私有区（private-uploads）与公开区（public-media）隔离存储及签名令牌校验；
+ * 文件字节同步写穿到数据目录，重启后从 manifest 恢复。
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getConfig } from '@/lib/config';
 import { PRIVATE_BUCKET, PUBLIC_BUCKET } from '@/lib/constants';
@@ -44,17 +47,152 @@ type DownloadTokenEntry = {
   expiresAtMs: number;
 };
 
+const MANIFEST_VERSION = 1;
+
+type ManifestEntry = {
+  mimeType: string;
+  sizeBytes: number;
+};
+
+type StorageManifest = {
+  version: number;
+  buckets: Record<string, Record<string, ManifestEntry>>;
+};
+
 export class MemoryStorage implements StorageGateway {
   private readonly privateBucket = new Map<string, StoredObject>();
   private readonly publicBucket = new Map<string, StoredObject>();
   private readonly uploadTokens = new Map<string, UploadTokenEntry>();
   private readonly downloadTokens = new Map<string, DownloadTokenEntry>();
+  private readonly rootDir: string | null;
+
+  /**
+   * @param dataDir 数据目录；传入后所有对象字节同步落盘（<dataDir>/storage），否则保持纯内存（仅测试使用）。
+   */
+  constructor(dataDir?: string) {
+    this.rootDir = dataDir ? path.join(dataDir, 'storage') : null;
+    if (this.rootDir) {
+      this.hydrateFromDisk();
+    }
+  }
 
   private getBucketMap(bucket: BucketName): Map<string, StoredObject> {
     if (bucket === PRIVATE_BUCKET) {
       return this.privateBucket;
     }
     return this.publicBucket;
+  }
+
+  private get manifestPath(): string {
+    return path.join(this.rootDir as string, 'manifest.json');
+  }
+
+  /**
+   * 将对象键映射为磁盘路径，同时阻止路径穿越。
+   * 输入：桶名与对象键（以 / 分隔）。
+   * 输出：绝对文件路径（目录不保证已存在）。
+   * 业务规则：键中出现空段、"."、".." 或反斜杠时抛出 502 STORAGE_ERROR。
+   */
+  private objectFilePath(bucket: BucketName, key: string): string {
+    const segments = key.split('/');
+    for (const segment of segments) {
+      if (segment === '' || segment === '.' || segment === '..' || segment.includes('\\')) {
+        throw storageError(`存储对象键非法: ${key}`);
+      }
+    }
+    return path.join(this.rootDir as string, bucket, ...segments);
+  }
+
+  private readManifest(): StorageManifest | null {
+    try {
+      const raw = fs.readFileSync(this.manifestPath, 'utf8');
+      const parsed = JSON.parse(raw) as StorageManifest;
+      if (!parsed || parsed.version !== MANIFEST_VERSION || typeof parsed.buckets !== 'object') {
+        console.warn('[storage] manifest 版本或结构不匹配，忽略磁盘对象');
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  private hydrateFromDisk(): void {
+    const manifest = this.readManifest();
+    if (!manifest) {
+      return;
+    }
+
+    for (const bucket of [PRIVATE_BUCKET, PUBLIC_BUCKET] as const) {
+      const entries = manifest.buckets[bucket];
+      if (!entries) {
+        continue;
+      }
+      const map = this.getBucketMap(bucket);
+      for (const [key, meta] of Object.entries(entries)) {
+        try {
+          const bytes = fs.readFileSync(this.objectFilePath(bucket, key));
+          map.set(key, {
+            bytes: new Uint8Array(bytes),
+            mimeType: meta.mimeType,
+            sizeBytes: bytes.byteLength,
+          });
+        } catch (err) {
+          console.warn(`[storage] 对象文件缺失，跳过恢复 ${bucket}/${key}：`, err);
+        }
+      }
+    }
+  }
+
+  private persistObject(bucket: BucketName, key: string, obj: StoredObject): void {
+    if (!this.rootDir) {
+      return;
+    }
+    const filePath = this.objectFilePath(bucket, key);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, obj.bytes);
+    this.writeManifest();
+  }
+
+  private removePersistedObject(bucket: BucketName, key: string): void {
+    if (!this.rootDir) {
+      return;
+    }
+    try {
+      fs.rmSync(this.objectFilePath(bucket, key), { force: true });
+      this.writeManifest();
+    } catch (err) {
+      // 删除失败不阻断撤回/发布回滚流程；内存态已一致，残留文件不会出现在 manifest 中
+      console.warn(`[storage] 清理磁盘对象失败 ${bucket}/${key}：`, err);
+    }
+  }
+
+  private writeManifest(): void {
+    if (!this.rootDir) {
+      return;
+    }
+    const buckets: StorageManifest['buckets'] = {
+      [PRIVATE_BUCKET]: {},
+      [PUBLIC_BUCKET]: {},
+    };
+    for (const bucket of [PRIVATE_BUCKET, PUBLIC_BUCKET] as const) {
+      const map = this.getBucketMap(bucket);
+      for (const [key, obj] of map.entries()) {
+        buckets[bucket][key] = {
+          mimeType: obj.mimeType,
+          sizeBytes: obj.sizeBytes,
+        };
+      }
+    }
+
+    fs.mkdirSync(this.rootDir, { recursive: true });
+    const tempPath = `${this.manifestPath}.tmp`;
+    fs.writeFileSync(
+      tempPath,
+      JSON.stringify({ version: MANIFEST_VERSION, buckets } satisfies StorageManifest),
+      'utf8'
+    );
+    fs.renameSync(tempPath, this.manifestPath);
   }
 
   /**
@@ -143,6 +281,13 @@ export class MemoryStorage implements StorageGateway {
       sizeBytes: srcObj.sizeBytes,
     };
     this.getBucketMap(dest.bucket).set(dest.key, copied);
+    try {
+      this.persistObject(dest.bucket, dest.key, copied);
+    } catch (err) {
+      this.getBucketMap(dest.bucket).delete(dest.key);
+      console.error(`[storage] 复制对象落盘失败 ${dest.bucket}/${dest.key}：`, err);
+      throw storageError('文件写入失败，请稍后重试');
+    }
   }
 
   /**
@@ -153,6 +298,7 @@ export class MemoryStorage implements StorageGateway {
    */
   async deleteObject(bucket: BucketName, key: string): Promise<void> {
     this.getBucketMap(bucket).delete(key);
+    this.removePersistedObject(bucket, key);
   }
 
   /**
@@ -208,6 +354,16 @@ export class MemoryStorage implements StorageGateway {
     };
     this.getBucketMap(entry.bucket).set(entry.key, stored);
     entry.used = true;
+
+    try {
+      this.persistObject(entry.bucket, entry.key, stored);
+    } catch (err) {
+      // 落盘失败时回滚内存状态与令牌，保证重试上传仍可用
+      this.getBucketMap(entry.bucket).delete(entry.key);
+      entry.used = false;
+      console.error(`[storage] 写入磁盘失败 ${entry.bucket}/${entry.key}：`, err);
+      throw storageError('文件写入失败，请稍后重试');
+    }
 
     return {
       key: entry.key,

@@ -2,13 +2,14 @@
  * 文件职责：对外暴露对象存储网关入口 getStorage()；后续接入真实云存储时仅需替换本文件实例化逻辑。
  */
 
+import { getConfig } from '@/lib/config';
 import { getGlobalSingleton } from '@/lib/runtime/global-singleton';
 import { MemoryStorage } from './memory-storage';
 import type { StorageGateway } from './types';
 
 function getMemoryStorageSingleton(): MemoryStorage {
   return getGlobalSingleton<MemoryStorage>('storage.memory_instance', () => {
-    return new MemoryStorage();
+    return new MemoryStorage(getConfig().dataDir);
   });
 }
 

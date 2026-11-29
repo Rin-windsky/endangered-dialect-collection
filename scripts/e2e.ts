@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const PORT = 3100;
@@ -214,31 +216,67 @@ async function waitForServerReady(timeoutMs: number): Promise<void> {
   throw new Error(`等待 Next.js 服务启动超时（${timeoutMs}ms）`);
 }
 
+type ServerHandle = {
+  process: ChildProcess | null;
+  logs: string[];
+};
+
+function launchServer(env: Record<string, string>, handle: ServerHandle): void {
+  const nextBin = path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next');
+  handle.logs = [];
+  const proc = spawn(process.execPath, [nextBin, 'start', '-p', String(PORT)], {
+    env: { ...process.env, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  proc.stdout?.on('data', (chunk: Buffer) => {
+    handle.logs.push(chunk.toString('utf8'));
+  });
+  proc.stderr?.on('data', (chunk: Buffer) => {
+    handle.logs.push(chunk.toString('utf8'));
+  });
+  handle.process = proc;
+}
+
+async function shutdownServer(handle: ServerHandle): Promise<void> {
+  const proc = handle.process;
+  handle.process = null;
+  if (!proc || proc.exitCode !== null) {
+    return;
+  }
+
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // 进程可能已退出
+      }
+      resolve();
+    }, 10000);
+    proc.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    proc.kill('SIGTERM');
+  });
+}
+
 async function main(): Promise<void> {
   const startAt = Date.now();
   const jwtSecret = randomBytes(48).toString('hex');
   const reviewerUsername = 'e2e_reviewer';
   const reviewerPassword = `Rev_${randomBytes(12).toString('hex')}`;
 
-  const nextBin = path.join(process.cwd(), 'node_modules', '.bin', 'next');
-  const serverProcess: ChildProcess = spawn(nextBin, ['start', '-p', String(PORT)], {
-    env: {
-      ...process.env,
-      JWT_SECRET: jwtSecret,
-      SITE_URL: BASE_URL,
-      SEED_REVIEWER_USERNAME: reviewerUsername,
-      SEED_REVIEWER_PASSWORD: reviewerPassword,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  const serverLogs: string[] = [];
-  serverProcess.stdout?.on('data', (chunk: Buffer) => {
-    serverLogs.push(chunk.toString('utf8'));
-  });
-  serverProcess.stderr?.on('data', (chunk: Buffer) => {
-    serverLogs.push(chunk.toString('utf8'));
-  });
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xy-e2e-'));
+  const serverEnv: Record<string, string> = {
+    JWT_SECRET: jwtSecret,
+    SITE_URL: BASE_URL,
+    DATA_DIR: dataDir,
+    SEED_REVIEWER_USERNAME: reviewerUsername,
+    SEED_REVIEWER_PASSWORD: reviewerPassword,
+  };
+  const server: ServerHandle = { process: null, logs: [] };
+  launchServer(serverEnv, server);
 
   let passedCount = 0;
 
@@ -250,9 +288,9 @@ async function main(): Promise<void> {
     } catch (err) {
       console.error(`✗ [${stage}] ${description}`);
       console.error(err);
-      if (serverLogs.length > 0) {
+      if (server.logs.length > 0) {
         console.error('--- 服务端最近日志 ---');
-        console.error(serverLogs.slice(-20).join(''));
+        console.error(server.logs.slice(-20).join(''));
       }
       throw err;
     }
@@ -554,6 +592,81 @@ async function main(): Promise<void> {
       assert.equal(publicAccess.status, 404);
     });
 
+    const videoBytes = makePatternBytes(4096, 71);
+
+    await step('阶段2', '视频内容链路：mp4 签名上传、50MB 上限、形式一致性校验、mediaType 落库与撤回', async () => {
+      const tooBigVideo = await requestJson('POST', '/api/uploads/sign', {
+        jar: jarB,
+        body: {
+          audio: { fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 51 * 1024 * 1024 },
+        },
+      });
+      assert.equal(tooBigVideo.status, 413);
+      assert.equal((tooBigVideo.json as { error: { code: string } }).error.code, 'FILE_TOO_LARGE');
+
+      const signVideo = await requestJson('POST', '/api/uploads/sign', {
+        jar: jarB,
+        body: {
+          audio: { fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: videoBytes.byteLength },
+        },
+      });
+      assert.equal(signVideo.status, 200);
+      const videoDesc = (signVideo.json as { audio: { path: string; uploadUrl: string } }).audio;
+      assert.equal(videoDesc.path.startsWith(`${userBId}/audio/`), true);
+      assert.equal(videoDesc.path.endsWith('.mp4'), true);
+
+      const putVideo = await putBinary(videoDesc.uploadUrl, 'video/mp4', videoBytes);
+      assert.equal(putVideo.status, 200);
+
+      const mismatch = await requestJson('POST', '/api/submissions', {
+        jar: jarB,
+        body: {
+          title: '视频形式不一致',
+          summary: '用于验证内容形式与文件格式的一致性校验',
+          contentType: 'story',
+          languageId: firstLanguageId,
+          regionId: fujianRegionId,
+          recordingAuthorized: true,
+          mediaType: 'audio',
+          audio: { path: videoDesc.path, durationSeconds: 5 },
+        },
+      });
+      assert.equal(mismatch.status, 400);
+      assert.ok(
+        (mismatch.json as { error: { fields?: Record<string, string> } }).error.fields?.mediaType,
+        '应返回 mediaType 字段错误'
+      );
+
+      const createVideo = await requestJson('POST', '/api/submissions', {
+        jar: jarB,
+        body: {
+          title: '阿公唱山歌视频',
+          summary: '一段带画面的山歌吟唱',
+          contentType: 'story',
+          languageId: firstLanguageId,
+          regionId: fujianRegionId,
+          recordingAuthorized: true,
+          mediaType: 'video',
+          audio: { path: videoDesc.path, durationSeconds: 5 },
+        },
+      });
+      assert.equal(createVideo.status, 201);
+      const videoItemId = (createVideo.json as { id: string }).id;
+
+      const videoDetail = await requestJson('GET', `/api/submissions/${videoItemId}`, { jar: jarB });
+      assert.equal(videoDetail.status, 200);
+      assert.equal((videoDetail.json as { mediaType: string }).mediaType, 'video');
+      const videoPreview = await getBinary((videoDetail.json as { audio: { url: string } }).audio.url);
+      assert.equal(videoPreview.status, 200);
+      assert.deepEqual(videoPreview.bytes, videoBytes);
+
+      const withdrawVideo = await requestJson('POST', `/api/submissions/${videoItemId}/withdraw`, {
+        jar: jarB,
+      });
+      assert.equal(withdrawVideo.status, 200);
+      assert.equal((withdrawVideo.json as { status: string }).status, 'withdrawn');
+    });
+
     const returnReason = '音频结尾存在明显杂音，请剪辑后重新上传';
 
     await step('阶段3', '审核工作台列表/详情、退回原因校验、退回补充及 409 状态冲突校验', async () => {
@@ -844,10 +957,56 @@ async function main(): Promise<void> {
       assert.equal((blocked.json as { error: { code: string } }).error.code, 'RATE_LIMITED');
     });
 
+    await step('持久化', '重启服务后：地区不重复播种、账号可登录、投稿状态与私有媒体一致、已撤回公开媒体保持删除', async () => {
+      await shutdownServer(server);
+      launchServer(serverEnv, server);
+      await waitForServerReady(30000);
+
+      const regRes = await requestJson('GET', '/api/regions?scope=all');
+      assert.equal(regRes.status, 200);
+      assert.equal((regRes.json as unknown[]).length, 34, '重启后地区不应重复播种');
+
+      const relogin = await requestJson('POST', '/api/auth/login', {
+        body: { username: usernameA, password: passwordA },
+      });
+      assert.equal(relogin.status, 200, '投稿者账号应已持久化');
+
+      const revRelogin = await requestJson('POST', '/api/auth/login', {
+        body: { username: reviewerUsername, password: reviewerPassword },
+      });
+      assert.equal(revRelogin.status, 200, '审核员账号应已持久化');
+      assert.equal((revRelogin.json as { user: { role: string } }).user.role, 'reviewer');
+
+      // 重启前签发的会话 Cookie 在账号恢复后仍然有效
+      const mine = await requestJson('GET', '/api/my-submissions?status=all', { jar: jarA });
+      assert.equal(mine.status, 200);
+      assert.equal((mine.json as { total: number }).total, 2, '两条投稿记录均应保留');
+
+      const mineDetail = await requestJson('GET', `/api/submissions/${item1Id}`, { jar: jarA });
+      assert.equal(mineDetail.status, 200);
+      const detailBody = mineDetail.json as { status: string; audio: { url: string } };
+      assert.equal(detailBody.status, 'withdrawn');
+
+      // 新签发的私有预览 URL 应能读到重启前上传的字节
+      const privateAudio = await getBinary(detailBody.audio.url);
+      assert.equal(privateAudio.status, 200);
+      assert.deepEqual(privateAudio.bytes, audioBytesV2);
+
+      const colAfterRestart = await requestJson('GET', `/api/collections?regionId=${fujianRegionId}`);
+      assert.equal(colAfterRestart.status, 200);
+      assert.equal((colAfterRestart.json as { total: number }).total, 0);
+
+      const pubAudioAfterRestart = await getBinary(
+        `${BASE_URL}/api/mock-storage/public/items/${item1Id}/audio.m4a`
+      );
+      assert.equal(pubAudioAfterRestart.status, 404, '撤回时删除的公开媒体不应在重启后复活');
+    });
+
     const elapsedMs = Date.now() - startAt;
-    console.log(`\n全链路 E2E 测试全部通过：共 ${passedCount} 项断言，耗时 ${elapsedMs}ms`);
+    console.log(`\n全链路 E2E 测试全部通过（含重启持久化）：共 ${passedCount} 项断言，耗时 ${elapsedMs}ms`);
   } finally {
-    serverProcess.kill('SIGTERM');
+    await shutdownServer(server);
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 }
 

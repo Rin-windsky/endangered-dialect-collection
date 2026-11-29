@@ -21,11 +21,13 @@ export type PublicMediaKeys = {
 
 /**
  * 根据投稿记录生成对应的公开桶对象路径。
- * 输入：CollectionItemRow。
+ * 输入：条目 ID 与私有媒体键（完整 CollectionItemRow 或最小子集均可）。
  * 输出：{ audioKey, visualKey }。
  * 业务规则：路径固定为 `items/{itemId}/audio.{ext}` 与 `items/{itemId}/visual.{ext}`。
  */
-export function buildPublicKeys(item: CollectionItemRow): PublicMediaKeys {
+export function buildPublicKeys(
+  item: Pick<CollectionItemRow, 'id' | 'privateAudioKey' | 'privateVisualKey'>
+): PublicMediaKeys {
   const audioExt = extractExtension(item.privateAudioKey);
   if (!audioExt) {
     throw storageError('音频存储路径缺少扩展名');

@@ -5,6 +5,7 @@
 import type {
   ContentType,
   ItemStatus,
+  MediaType,
   ReviewAction,
   Role,
   SubmitterCreditMode,
@@ -42,6 +43,7 @@ export type CollectionItemRow = {
   title: string;
   summary: string;
   contentType: ContentType;
+  mediaType?: MediaType;
   languageId: string | null;
   regionId: string;
   translationZh: string | null;
@@ -91,6 +93,18 @@ export type PublicCollectionsQuery = {
   limit: number;
 };
 
+export type AdminItemsQuery = {
+  q?: string;
+  status: ItemStatus | 'all';
+  type?: ContentType;
+  languageId?: string;
+  regionId?: string;
+  featured?: boolean;
+  sort: 'updated' | 'created' | 'oldest';
+  page: number;
+  limit: number;
+};
+
 export type PageResult<TRow> = {
   rows: TRow[];
   total: number;
@@ -99,12 +113,18 @@ export type PageResult<TRow> = {
 export interface ProfileRepository {
   findById(id: string): Promise<ProfileRow | null>;
   findByUsername(username: string): Promise<ProfileRow | null>;
+  listAll(): Promise<ProfileRow[]>;
   insert(row: NewProfileRow): Promise<ProfileRow>;
+  updateRole(id: string, role: Role): Promise<ProfileRow>;
+  updatePasswordHash(id: string, passwordHash: string): Promise<ProfileRow>;
 }
 
 export interface LanguageRepository {
   listAll(): Promise<LanguageRow[]>;
   findById(id: string): Promise<LanguageRow | null>;
+  insert(row: Omit<LanguageRow, 'id'>): Promise<LanguageRow>;
+  update(id: string, patch: Partial<Omit<LanguageRow, 'id'>>): Promise<LanguageRow>;
+  delete(id: string): Promise<void>;
 }
 
 export interface RegionRepository {
@@ -128,12 +148,17 @@ export interface CollectionItemRepository {
     page: number,
     limit: number
   ): Promise<PageResult<CollectionItemRow>>;
+  listAdmin(query: AdminItemsQuery): Promise<PageResult<CollectionItemRow>>;
   listPublic(query: PublicCollectionsQuery): Promise<PageResult<CollectionItemRow>>;
   listPublicFeatured(limit: number): Promise<CollectionItemRow[]>;
   listPublicLatest(limit: number): Promise<CollectionItemRow[]>;
   listPublicRelated(item: CollectionItemRow, limit: number): Promise<CollectionItemRow[]>;
   countPublicByRegion(): Promise<Map<string, number>>;
   countPublicByLanguage(): Promise<Map<string, number>>;
+  countPublicByRegionLanguage(): Promise<Map<string, Map<string, number>>>;
+  countAllByStatus(): Promise<Record<ItemStatus, number>>;
+  countBySubmitter(): Promise<Map<string, number>>;
+  countAllByLanguage(): Promise<Map<string, number>>;
 }
 
 export interface ReviewLogRepository {

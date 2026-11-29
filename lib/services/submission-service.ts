@@ -4,7 +4,7 @@
 
 import { requireOwner } from '@/lib/auth/guards';
 import { getDb } from '@/lib/db/client';
-import type { UpdateCollectionItemPatch } from '@/lib/db/types';
+import type { Database, UpdateCollectionItemPatch } from '@/lib/db/types';
 import { notFound, validationError } from '@/lib/http/errors';
 import { deletePublicMedia } from '@/lib/storage/publish';
 import {
@@ -13,6 +13,7 @@ import {
   verifyUploadedObject,
   type SignUploadsOutput,
 } from '@/lib/storage/signed';
+import { contentCategoryFromPath } from '@/lib/storage/media-rules';
 import type {
   ItemStatus,
   MySubmissionListItem,
@@ -38,6 +39,20 @@ export type SubmissionMutationResult = {
   id: string;
   status: ItemStatus;
 };
+
+/** 按填写的方言名称解析语言 ID：同名复用，未收录时自动建条目；空名称或「暂不确定」不关联语言。 */
+async function resolveLanguageByName(db: Database, languageName: string): Promise<string | null> {
+  const name = languageName.trim();
+  if (!name || name === '暂不确定') return null;
+  const languages = await db.languages.listAll();
+  const existing = languages.find((language) => language.name === name);
+  if (existing) return existing.id;
+  const created = await db.languages.insert({
+    name,
+    sortOrder: languages.reduce((max, language) => Math.max(max, language.sortOrder), 0) + 1,
+  });
+  return created.id;
+}
 
 /**
  * 为投稿者签发私有区上传地址。
@@ -68,8 +83,10 @@ export async function createSubmission(
 ): Promise<SubmissionMutationResult> {
   const db = await getDb();
 
-  const resolvedLanguageId = input.languageId ?? null;
-  if (resolvedLanguageId !== null) {
+  let resolvedLanguageId = input.languageId ?? null;
+  if (input.languageName) {
+    resolvedLanguageId = await resolveLanguageByName(db, input.languageName);
+  } else if (resolvedLanguageId !== null) {
     const language = await db.languages.findById(resolvedLanguageId);
     if (!language) {
       throw validationError({ languageId: '所选方言/语言不存在' });
@@ -81,8 +98,18 @@ export async function createSubmission(
     throw validationError({ regionId: '所选地区不存在' });
   }
 
-  // 服务端二次校验私有区对象存在性、归属、格式和大小
-  await verifyUploadedObject(user.id, 'audio', 'audio', input.audio.path, 'audio.path');
+  // 服务端二次校验私有区对象存在性、归属、格式和大小（媒体类别按扩展名判定，不信任客户端声明）
+  const contentCategory = contentCategoryFromPath(input.audio.path);
+  if (input.mediaType && input.mediaType !== contentCategory) {
+    throw validationError({ mediaType: '内容形式与上传的文件格式不一致，请重新上传' });
+  }
+  await verifyUploadedObject(
+    user.id,
+    contentCategory,
+    'audio',
+    input.audio.path,
+    'audio.path'
+  );
 
   let visualType = null;
   let privateVisualKey = null;
@@ -112,6 +139,7 @@ export async function createSubmission(
       title: input.title,
       summary: input.summary,
       contentType: input.contentType,
+      mediaType: input.mediaType ?? contentCategory,
       languageId: resolvedLanguageId,
       regionId: input.regionId,
       translationZh: input.translationZh ?? null,
@@ -257,8 +285,18 @@ export async function resubmitSubmission(
   if (patch.contentType !== undefined) {
     updatePatch.contentType = patch.contentType;
   }
+  if (patch.mediaType !== undefined) {
+    if (contentCategoryFromPath(patch.audio?.path ?? item.privateAudioKey) !== patch.mediaType) {
+      throw validationError({ mediaType: '内容形式与上传的文件格式不一致，请重新上传' });
+    }
+    updatePatch.mediaType = patch.mediaType;
+  }
 
-  if (patch.languageId !== undefined) {
+  if (patch.languageName !== undefined) {
+    updatePatch.languageId = patch.languageName
+      ? await resolveLanguageByName(db, patch.languageName)
+      : null;
+  } else if (patch.languageId !== undefined) {
     if (patch.languageId !== null) {
       const language = await db.languages.findById(patch.languageId);
       if (!language) {
@@ -308,8 +346,19 @@ export async function resubmitSubmission(
   }
 
   if (patch.audio !== undefined) {
-    await verifyUploadedObject(user.id, 'audio', 'audio', patch.audio.path, 'audio.path');
+    const contentCategory = contentCategoryFromPath(patch.audio.path);
+    if (patch.mediaType !== undefined && patch.mediaType !== contentCategory) {
+      throw validationError({ mediaType: '内容形式与上传的文件格式不一致，请重新上传' });
+    }
+    await verifyUploadedObject(
+      user.id,
+      contentCategory,
+      'audio',
+      patch.audio.path,
+      'audio.path'
+    );
     updatePatch.privateAudioKey = patch.audio.path;
+    updatePatch.mediaType = contentCategory;
     if (patch.audio.durationSeconds !== undefined) {
       updatePatch.audioDurationSeconds = patch.audio.durationSeconds;
     }

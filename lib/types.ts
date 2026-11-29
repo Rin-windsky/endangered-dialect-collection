@@ -7,8 +7,9 @@ export type ItemStatus = 'pending' | 'needs_changes' | 'published' | 'withdrawn'
 export type Visibility = 'private' | 'public';
 export type ContentType = 'story' | 'phrase' | 'rhyme' | 'proverb';
 export type VisualType = 'image' | 'video';
+export type MediaType = 'audio' | 'video';
 export type SubmitterCreditMode = 'anonymous' | 'nickname';
-export type ReviewAction = 'publish' | 'return';
+export type ReviewAction = 'publish' | 'return' | 'unpublish';
 
 export type SubmitterCredit = {
   mode: SubmitterCreditMode;
@@ -54,6 +55,7 @@ export type ItemCard = {
   language: LanguageRef | null;
   region: RegionRef;
   audioUrl: string;
+  mediaType: MediaType;
   visualType: VisualType | null;
   visualUrl: string | null;
   durationSeconds: number | null;
@@ -117,6 +119,8 @@ export type SubmissionDetail = {
   cultureContext: string | null;
   submitterCredit: SubmitterCredit;
   recordingAuthorized: boolean;
+  featured: boolean;
+  mediaType: MediaType;
   audio: {
     url: string;
     durationSeconds: number | null;
@@ -161,9 +165,84 @@ export type MapRegionStat = {
   count: number;
 };
 
+export type MapLanguageStat = {
+  languageId: string | null;
+  name: string;
+  count: number;
+};
+
+export type MapRegionOverview = MapRegionStat & {
+  languages: MapLanguageStat[];
+};
+
+export type MapOverview = {
+  regions: MapRegionOverview[];
+  totals: { regions: number; items: number; languages: number };
+};
+
 export type PaginatedResult<T> = {
   items: T[];
   total: number;
   page: number;
   limit: number;
+};
+
+export type AdminCollectionListItem = {
+  id: string;
+  title: string;
+  status: ItemStatus;
+  contentType: ContentType;
+  language: LanguageRef | null;
+  region: RegionRef;
+  submitter: {
+    username: string;
+    displayName: string;
+  };
+  featured: boolean;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  lastReview: LastReviewSummary | null;
+};
+
+export type AdminOverview = {
+  totals: {
+    items: number;
+    published: number;
+    pending: number;
+    needsChanges: number;
+    withdrawn: number;
+    featured: number;
+    users: number;
+    reviewers: number;
+    languages: number;
+    regions: number;
+    coveredRegions: number;
+  };
+  byRegion: {
+    regionId: string;
+    name: string;
+    count: number;
+  }[];
+  byLanguage: {
+    languageId: string;
+    name: string;
+    count: number;
+  }[];
+  queue: AdminCollectionListItem[];
+  recent: AdminCollectionListItem[];
+};
+
+export type AdminUserListItem = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: Role;
+  createdAt: string;
+  submissions: number;
+};
+
+export type AdminLanguageListItem = LanguageRef & {
+  sortOrder: number;
+  items: number;
 };
