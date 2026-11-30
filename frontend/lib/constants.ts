@@ -42,8 +42,8 @@ export const FILE_RULES = {
     label: "录音文件",
     extensions: ["mp3", "m4a", "wav"],
     mimeTypes: ["audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/wav", "audio/x-wav", "audio/wave"],
-    maxBytes: 30 * 1024 * 1024,
-    hint: "MP3、M4A、WAV，最大 30MB",
+    maxBytes: 10 * 1024 * 1024,
+    hint: "MP3、M4A、WAV，最大 10MB",
   },
   image: {
     label: "主视觉图片",
@@ -56,15 +56,15 @@ export const FILE_RULES = {
     label: "视频",
     extensions: ["mp4", "webm"],
     mimeTypes: ["video/mp4", "video/webm"],
-    maxBytes: 50 * 1024 * 1024,
-    hint: "MP4、WebM，最大 50MB",
+    maxBytes: 10 * 1024 * 1024,
+    hint: "MP4、WebM，最大 10MB",
   },
   video: {
     label: "主视觉短视频",
     extensions: ["mp4", "webm"],
     mimeTypes: ["video/mp4", "video/webm"],
-    maxBytes: 50 * 1024 * 1024,
-    hint: "MP4、WebM，最大 50MB，建议 15–30 秒",
+    maxBytes: 10 * 1024 * 1024,
+    hint: "MP4、WebM，最大 10MB，建议 15–30 秒",
   },
 } as const;
 

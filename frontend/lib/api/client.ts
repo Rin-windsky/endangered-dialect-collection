@@ -4,6 +4,9 @@ import { mockRequest } from "../mock/handlers";
 
 export const API_MODE = process.env.NEXT_PUBLIC_API_MODE === "http" ? "http" : "mock";
 
+// 静态导出部署时指向 Qoder Sites Function（例如 /functions/v1/app/api）。
+export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE?.trim() || "/api").replace(/\/+$/, "");
+
 type RequestOptions = Omit<RequestInit, "body"> & {
   body?: unknown;
 };
@@ -24,7 +27,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     return mockRequest<T>(path, init);
   }
 
-  const response = await fetch(`/api${path}`, init);
+  const response = await fetch(`${API_BASE}${path}`, init);
   if (response.status === 204) {
     return undefined as T;
   }

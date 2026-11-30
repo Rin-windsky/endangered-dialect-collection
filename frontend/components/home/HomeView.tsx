@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import { api } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type { HomePayload, ItemCard, LanguageOption, MapRegion } from "@/lib/types";

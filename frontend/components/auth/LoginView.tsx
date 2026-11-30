@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
+import { useSearchParams } from "next/navigation";
 import { authErrorMessage, useAuth } from "@/lib/providers/auth-provider";
 import { useToast } from "@/lib/providers/toast-provider";
+import { goSite } from "@/lib/route-params";
 import { isApiError } from "@/lib/api/errors";
 import { isMockMode } from "@/lib/constants";
 import { loginSchema, registerSchema, flattenZodErrors } from "@/lib/validation";
@@ -25,7 +26,6 @@ function safeNext(raw: string | null): string {
 }
 
 export function LoginView() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { user, loading, login, register } = useAuth();
   const { toast } = useToast();
@@ -42,9 +42,8 @@ export function LoginView() {
 
   useEffect(() => {
     if (loading || !user) return;
-    const target = next || "/";
-    router.replace(target);
-  }, [loading, user, next, router]);
+    goSite(next || "/");
+  }, [loading, user, next]);
 
   const switchMode = (nextMode: Mode) => {
     setMode(nextMode);
@@ -86,8 +85,7 @@ export function LoginView() {
           ? await login(username.trim(), password)
           : await register(username.trim(), password, displayName.trim() || undefined);
       toast(mode === "login" ? `欢迎回来，${account.displayName}` : "账号创建成功，欢迎成为讲述者", "success");
-      const target = next || "/";
-      router.replace(target);
+      goSite(next || "/");
     } catch (error) {
       if (isApiError(error) && error.fields) setFields(error.fields);
       setFormError(authErrorMessage(error));

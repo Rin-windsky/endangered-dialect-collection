@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { goSite } from "@/lib/route-params";
 import { api } from "@/lib/api/client";
 import { ApiError, errorMessage } from "@/lib/api/errors";
 import {
@@ -58,7 +58,6 @@ export function SubmissionForm({
   mode: "create" | "edit";
   initial?: SubmissionDetail;
 }) {
-  const router = useRouter();
   const { toast } = useToast();
   const formRef = useRef<HTMLFormElement | null>(null);
 
@@ -394,13 +393,12 @@ export function SubmissionForm({
       if (mode === "create") {
         await api.post<{ id: string }>("/submissions", body);
         toast("投稿已提交，等待审核", "success");
-        router.push("/my-submissions");
+        goSite("/my-submissions");
       } else if (initial) {
         await api.patch<{ id: string }>(`/submissions/${initial.id}`, body);
         toast("修改已重新提交，等待审核", "success");
-        router.push(`/my-submissions/detail?id=${encodeURIComponent(initial.id)}`);
+        goSite(`/my-submissions/detail?id=${encodeURIComponent(initial.id)}`);
       }
-      router.refresh();
     } catch (error) {
       setSubmitting(false);
       setStageText("");

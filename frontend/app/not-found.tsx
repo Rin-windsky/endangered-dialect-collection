@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import { BrandMark } from "@/components/ui/BrandMark";
 
 export default function NotFound() {

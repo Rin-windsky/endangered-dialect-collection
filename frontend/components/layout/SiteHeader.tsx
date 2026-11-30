@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/providers/auth-provider";
 import { cx, SITE_SLOGAN } from "@/lib/constants";
+import { goSite, normalizePathname } from "@/lib/route-params";
 import { Icon } from "@/components/ui/Icon";
 import { BrandMark } from "@/components/ui/BrandMark";
 
@@ -15,8 +16,7 @@ const NAV = [
 ];
 
 export function SiteHeader() {
-  const pathname = usePathname();
-  const router = useRouter();
+  const pathname = normalizePathname(usePathname());
   const { user, loading, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,7 +29,7 @@ export function SiteHeader() {
     setBusy(true);
     try {
       await logout();
-      router.push("/");
+      goSite("/");
     } finally {
       setBusy(false);
     }

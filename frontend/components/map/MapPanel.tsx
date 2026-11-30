@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import type { MapRegionStat } from "@/lib/types";
 import { Icon } from "@/components/ui/Icon";
 

@@ -1,19 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { api } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { cx } from "@/lib/constants";
 import { useAuth } from "@/lib/providers/auth-provider";
 import { useToast } from "@/lib/providers/toast-provider";
-import { currentPathWithSearch } from "@/lib/route-params";
+import { currentPathWithSearch, goSite } from "@/lib/route-params";
 import { BrushMark } from "./BrushMark";
 
 export function SaveToMuseumButton({ itemId }: { itemId: string }) {
   const { user, loading } = useAuth();
   const { toast } = useToast();
-  const router = useRouter();
   const [saved, setSaved] = useState(false);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -44,7 +42,7 @@ export function SaveToMuseumButton({ itemId }: { itemId: string }) {
   const toggle = async () => {
     if (loading) return;
     if (!user) {
-      router.push(`/login?next=${encodeURIComponent(currentPathWithSearch())}`);
+      goSite(`/login?next=${encodeURIComponent(currentPathWithSearch())}`);
       return;
     }
     setBusy(true);

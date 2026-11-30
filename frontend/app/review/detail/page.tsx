@@ -1,17 +1,15 @@
 "use client";
 
 import { Suspense, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useRouteParam } from "@/lib/route-params";
+import { goSite, useRouteParam } from "@/lib/route-params";
 import { LoadingBlock } from "@/components/ui/State";
 
 function LegacyRedirect() {
-  const router = useRouter();
   const id = useRouteParam("id");
 
   useEffect(() => {
-    router.replace(`/admin/review/detail?id=${encodeURIComponent(id)}`);
-  }, [router, id]);
+    goSite(`/admin/review/detail?id=${encodeURIComponent(id)}`);
+  }, [id]);
 
   return (
     <div className="container guard-wrap">

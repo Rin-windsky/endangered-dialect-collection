@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import { api } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { cx } from "@/lib/constants";
 import type { MuseumPayload } from "@/lib/types";
 import { useToast } from "@/lib/providers/toast-provider";
+import { htmlHref } from "@/lib/route-params";
 import { RequireUser } from "@/components/layout/AuthGuard";
 import { ItemCard } from "@/components/collections/ItemCard";
 import { EmptyState, ErrorState, SkeletonGrid } from "@/components/ui/State";
@@ -56,7 +57,8 @@ function MyMuseumInner() {
 
   const isPublic = data?.isPublic ?? false;
   const items = data?.items ?? [];
-  const shareUrl = data && origin ? `${origin}/museum/view?username=${encodeURIComponent(data.username)}` : "";
+  // 静态托管只把 <route>.html 精确映射到页面，分享链接需带 .html 才能在直接访问时打开藏馆页。
+  const shareUrl = data && origin ? `${origin}${htmlHref("/museum/view")}?username=${encodeURIComponent(data.username)}` : "";
 
   const togglePublic = async () => {
     if (!data || switching) return;

@@ -1,22 +1,21 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/providers/auth-provider";
-import { currentPathWithSearch } from "@/lib/route-params";
+import { currentPathWithSearch, goSite } from "@/lib/route-params";
 import { LoadingBlock } from "@/components/ui/State";
 
 export function RequireUser({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
-  const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
     if (loading) return;
     if (!user) {
-      router.replace(`/login?next=${encodeURIComponent(currentPathWithSearch())}`);
+      goSite(`/login?next=${encodeURIComponent(currentPathWithSearch())}`);
     }
-  }, [loading, user, router, pathname]);
+  }, [loading, user, pathname]);
 
   if (loading || !user) {
     return (
@@ -37,19 +36,18 @@ export function RequireRole({
   children: ReactNode;
 }) {
   const { user, loading } = useAuth();
-  const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
     if (loading) return;
     if (!user) {
-      router.replace(`/login?next=${encodeURIComponent(currentPathWithSearch())}`);
+      goSite(`/login?next=${encodeURIComponent(currentPathWithSearch())}`);
       return;
     }
     if (user.role !== role) {
-      router.replace(user.role === "reviewer" ? "/admin" : "/submit");
+      goSite(user.role === "reviewer" ? "/admin" : "/submit");
     }
-  }, [loading, user, role, router, pathname]);
+  }, [loading, user, role, pathname]);
 
   if (loading || !user || user.role !== role) {
     return (

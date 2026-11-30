@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import type { ReviewAction, ReviewDetail, SubmissionDetail } from "@/lib/types";
 import { CONTENT_TYPE_LABEL, STATUS_LABEL, formatDateTime } from "@/lib/constants";
 import { StatusBadge, CreditLine } from "@/components/ui/StatusBadge";

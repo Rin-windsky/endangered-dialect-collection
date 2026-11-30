@@ -1,10 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/providers/auth-provider";
 import { cx } from "@/lib/constants";
+import { normalizePathname } from "@/lib/route-params";
 import { RequireRole } from "@/components/layout/AuthGuard";
 import { Icon, type IconName } from "@/components/ui/Icon";
 
@@ -30,7 +31,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 }
 
 function AdminShellInner({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
+  const pathname = normalizePathname(usePathname());
   const { user } = useAuth();
 
   return (

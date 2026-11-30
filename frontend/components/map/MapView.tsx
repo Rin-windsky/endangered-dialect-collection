@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { fetchMapOverview } from "@/lib/api/map";
 import { errorMessage } from "@/lib/api/errors";
+import { htmlHref } from "@/lib/route-params";
 import type { MapOverview } from "@/lib/types";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import { Pseudo3DMap } from "@/components/map/Pseudo3DMap";
 import { MapPanel } from "@/components/map/MapPanel";
 import { MapA11yList } from "@/components/map/MapA11yList";
@@ -51,7 +52,6 @@ function detectCapabilities(): Capabilities {
 }
 
 export function MapView() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [overview, setOverview] = useState<MapOverview | null>(null);
@@ -133,9 +133,9 @@ export function MapView() {
       setSelectedId(regionId);
       setInkTrigger((value) => value + 1);
       setAnnounce(region ? `已进入${region.name}，${region.count} 件收藏` : "");
-      router.replace(`/map?region=${encodeURIComponent(regionId)}`, { scroll: false });
+      window.history.replaceState(null, "", htmlHref(`/map?region=${encodeURIComponent(regionId)}`));
     },
-    [regions, router]
+    [regions]
   );
 
   const handleDeselect = useCallback(() => {
@@ -143,8 +143,8 @@ export function MapView() {
       if (prev) setAnnounce("已返回全国视图");
       return null;
     });
-    router.replace("/map", { scroll: false });
-  }, [router]);
+    window.history.replaceState(null, "", htmlHref("/map"));
+  }, []);
 
   const stats = overview?.totals ?? null;
 

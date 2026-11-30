@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { goSite } from "@/lib/route-params";
 import { LoadingBlock } from "@/components/ui/State";
 
 export default function LegacyReviewPage() {
-  const router = useRouter();
-
   useEffect(() => {
-    router.replace("/admin");
-  }, [router]);
+    goSite("/admin");
+  }, []);
 
   return (
     <div className="container guard-wrap">

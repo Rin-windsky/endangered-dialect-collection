@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import { formatDuration } from "../constants";
 
 export type PlaybackTrack = {

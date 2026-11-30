@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import { api } from "@/lib/api/client";
 import { errorMessage, isApiError } from "@/lib/api/errors";
 import type { ItemDetail } from "@/lib/types";
 import { CONTENT_TYPE_LABEL, formatDateTime, formatDuration } from "@/lib/constants";
 import { useToast } from "@/lib/providers/toast-provider";
+import { shareableLocation } from "@/lib/route-params";
 import { SoundSection } from "@/components/audio/SoundSection";
 import { BrushMark } from "@/components/collections/BrushMark";
 import { ItemCard } from "@/components/collections/ItemCard";
@@ -53,7 +54,7 @@ export function DetailView({ id }: { id: string }) {
 
   const share = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(shareableLocation());
       toast("链接已复制", "success");
     } catch {
       toast("复制失败，请手动复制地址栏链接", "error");

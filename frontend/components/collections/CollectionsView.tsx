@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
+import { htmlHref } from "@/lib/route-params";
 import type { ItemCard, LanguageOption, Paginated, RegionOption } from "@/lib/types";
 import { CONTENT_TYPE_LABEL, PAGE_LIMIT } from "@/lib/constants";
 import { FilterBar, type CollectionFilters } from "@/components/collections/FilterBar";
@@ -42,7 +43,6 @@ function buildQuery(filters: CollectionFilters, page: number): string {
 
 export function CollectionsView() {
   const searchParams = useSearchParams();
-  const router = useRouter();
   const key = searchParams.toString();
   const { filters, page } = useMemo(() => parseParams(key), [key]);
 
@@ -94,13 +94,14 @@ export function CollectionsView() {
     };
   }, [key, attempt]);
 
+  // 筛选只改查询串：原地更新地址，避免整页刷新与 RSC 请求。
   const apply = (patch: Partial<CollectionFilters>, nextPage = 1) => {
     const merged = { ...filters, ...patch };
     const query = buildQuery(merged, nextPage);
-    router.replace(query ? `/collections?${query}` : "/collections", { scroll: false });
+    window.history.replaceState(null, "", htmlHref(query ? `/collections?${query}` : "/collections"));
   };
 
-  const reset = () => router.replace("/collections", { scroll: false });
+  const reset = () => window.history.replaceState(null, "", htmlHref("/collections"));
 
   const goPage = (nextPage: number) => {
     apply({}, nextPage);

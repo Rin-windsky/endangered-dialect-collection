@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/ui/SiteLink";
 import type { ItemCard as ItemCardType } from "@/lib/types";
 import { CONTENT_TYPE_LABEL, formatDuration } from "@/lib/constants";
 import { usePlayback } from "@/lib/providers/playback-provider";

@@ -18,6 +18,7 @@ import {
   wrapText,
 } from "@/lib/voice-card";
 import { useToast } from "@/lib/providers/toast-provider";
+import { htmlHref } from "@/lib/route-params";
 import { DialogShell } from "@/components/ui/Modal";
 
 const CARD_WIDTH = 720;
@@ -500,7 +501,7 @@ export function VoiceCardDialog({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setShareUrl(`${window.location.origin}/collections/detail?id=${encodeURIComponent(item.id)}`);
+    setShareUrl(`${window.location.origin}${htmlHref("/collections/detail")}?id=${encodeURIComponent(item.id)}`);
   }, [item.id]);
 
   useEffect(() => {
